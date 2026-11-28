@@ -103,7 +103,7 @@ router.post("/cashfree", async (req, res) => {
     if (isRefundSuccess && payload?.data?.refund) {
       const refundOrderId = payload.data.refund.order_id;
       const refundStatus = payload.data.refund.refund_status;
-      
+
       const order = await Order.findOne({ cashfreeOrderId: refundOrderId });
       if (order) {
         if (refundStatus === "SUCCESS") {
@@ -115,10 +115,118 @@ router.post("/cashfree", async (req, res) => {
       }
     }
 
+    // Handle Cashfree Easy Split Settlement Webhook
+    if (eventType.includes("SPLIT") || payload?.data?.split) {
+      const splitOrderId = payload?.data?.order?.order_id || payload?.data?.split?.order_id || orderId;
+      if (splitOrderId) {
+        const order = await Order.findOne({ cashfreeOrderId: splitOrderId });
+        if (order && order.splitDetails?.enabled) {
+          if (eventType.includes("SETTLED") || eventType.includes("SUCCESS")) {
+            order.splitDetails.status = "SETTLED";
+            order.splitDetails.settledAt = new Date();
+          } else if (eventType.includes("FAILED")) {
+            order.splitDetails.status = "FAILED";
+          }
+          await order.save();
+        }
+      }
+    }
+
     return res.status(200).json({ received: true });
   } catch (err) {
     console.error("Cashfree webhook error:", err);
     return res.status(400).json({ error: "invalid_payload" });
+  }
+});
+
+// Razorpay & Razorpay Route Webhook Receiver
+router.post("/razorpay", async (req, res) => {
+  try {
+    const signature = req.headers["x-razorpay-signature"];
+    let rawBodyStr = "";
+    if (req.rawBody && Buffer.isBuffer(req.rawBody)) {
+      rawBodyStr = req.rawBody.toString("utf8");
+    } else if (typeof req.body === "string") {
+      rawBodyStr = req.body;
+    } else {
+      rawBodyStr = JSON.stringify(req.body || {});
+    }
+
+    const { verifyRazorpayWebhookSignature } = await import("../services/razorpay.service.js");
+    const sigValid = verifyRazorpayWebhookSignature(rawBodyStr, signature);
+    if (!sigValid) {
+      console.warn("[Razorpay Webhook] Invalid signature. Rejecting.");
+      return res.status(400).json({ error: "invalid_signature" });
+    }
+
+    const payload = typeof req.body === "object" && req.body !== null ? req.body : JSON.parse(rawBodyStr);
+    const event = payload?.event || "";
+
+    if (event === "payment.captured" || event === "order.paid") {
+      const paymentEntity = payload?.payload?.payment?.entity;
+      const orderEntity = payload?.payload?.order?.entity;
+      const rzpOrderId = paymentEntity?.order_id || orderEntity?.id;
+      const rzpPaymentId = paymentEntity?.id || "";
+
+      if (rzpOrderId) {
+        const order = await Order.findOne({ razorpayOrderId: rzpOrderId });
+        if (order && !["PAID", "PARTIAL_PAID", "PARTIALLY_PAID"].includes(order.paymentStatus)) {
+          await confirmAndFinalizeOrder(order, {
+            gateway: "RAZORPAY",
+            paymentId: rzpPaymentId
+          });
+        }
+      }
+    }
+
+    if (event === "refund.processed" || event === "refund.failed") {
+      const refundEntity = payload?.payload?.refund?.entity;
+      const paymentId = refundEntity?.payment_id;
+      if (paymentId) {
+        const order = await Order.findOne({ razorpayPaymentId: paymentId });
+        if (order) {
+          order.refundId = refundEntity.id || order.refundId;
+          order.refundStatus = event === "refund.processed" ? "SUCCESS" : "FAILED";
+          await order.save();
+        }
+      }
+    }
+
+    if (event === "transfer.processed" || event === "transfer.settled") {
+      const transfer = payload?.payload?.transfer?.entity;
+      if (transfer?.id) {
+        const order = await Order.findOne({
+          $or: [
+            { "splitDetails.transferId": transfer.id },
+            { razorpayPaymentId: transfer.source }
+          ]
+        });
+        if (order && order.splitDetails?.enabled) {
+          order.splitDetails.transferId = transfer.id;
+          order.splitDetails.status = "SETTLED";
+          order.splitDetails.settledAt = new Date();
+          await order.save();
+        }
+      }
+    }
+
+    if (event.startsWith("account.")) {
+      const acc = payload?.payload?.account?.entity;
+      if (acc?.id) {
+        const Store = (await import("../models/Store.js")).default;
+        const store = await Store.findOne({ razorpayAccountId: acc.id });
+        if (store) {
+          if (event === "account.activated") store.razorpayAccountStatus = "ACTIVATED";
+          else if (event === "account.needs_clarification") store.razorpayAccountStatus = "NEEDS_CLARIFICATION";
+          await store.save();
+        }
+      }
+    }
+
+    return res.status(200).json({ received: true });
+  } catch (err) {
+    console.error("[Razorpay Webhook] Error:", err);
+    return res.status(400).json({ error: "webhook_processing_failed" });
   }
 });
 
@@ -173,6 +281,7 @@ router.post("/delhivery", async (req, res) => {
       const order = await Order.findOne({ $or: filter });
       if (order && rawStatus) {
         const syncRes = await updateOrderWithDelhiveryStatus(order, rawStatus, {
+          provider: "DELHIVERY",
           waybill: waybill || order.shipping?.waybill,
           location: item.location || item.StatusLocation,
           timestamp: item.timestamp || item.StatusDateTime
@@ -184,6 +293,61 @@ router.post("/delhivery", async (req, res) => {
     res.status(200).json({ success: true, processed: items.length, updated: updatedCount });
   } catch (err) {
     console.error("[Delhivery Webhook] Error:", err);
+    res.status(400).json({ error: "webhook_processing_failed", message: err.message });
+  }
+});
+
+// Shadowfax Webhook Receiver
+router.post("/shadowfax", async (req, res) => {
+  try {
+    const secret = process.env.SHADOWFAX_WEBHOOK_SECRET;
+    if (secret) {
+      const reqToken = req.headers["x-shadowfax-secret"] || req.headers["authorization"] || "";
+      if (!String(reqToken).includes(secret)) {
+        return res.status(401).json({ error: "unauthorized_webhook" });
+      }
+    }
+
+    const payload = req.body;
+    const { updateOrderWithCourierStatus } = await import("../services/delhiveryTrackingSync.js");
+
+    const items = Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : [payload]);
+    let updatedCount = 0;
+
+    for (const item of items) {
+      if (!item) continue;
+      const awb = item.awb_number || item.waybill || item.awb || item.sfx_order_id;
+      const orderRef = item.client_order_id || item.order_id || item.orderNumber;
+      const rawStatus = item.status || item.current_status || item.order_status || item.event_type || "";
+
+      if (!awb && !orderRef) continue;
+
+      const filter = [];
+      if (awb) {
+        filter.push({ "shipping.waybill": awb });
+        filter.push({ shadowfaxAwb: awb });
+      }
+      if (orderRef) {
+        const mongoose = (await import("mongoose")).default;
+        if (mongoose.isValidObjectId(orderRef)) filter.push({ _id: orderRef });
+        filter.push({ orderNumber: orderRef });
+      }
+
+      const order = await Order.findOne({ $or: filter });
+      if (order && rawStatus) {
+        const syncRes = await updateOrderWithCourierStatus(order, rawStatus, {
+          provider: "SHADOWFAX",
+          waybill: awb || order.shipping?.waybill,
+          location: item.location || item.city || "",
+          timestamp: item.updated_at || item.timestamp
+        });
+        if (syncRes.hasChanged) updatedCount++;
+      }
+    }
+
+    res.status(200).json({ success: true, processed: items.length, updated: updatedCount });
+  } catch (err) {
+    console.error("[Shadowfax Webhook] Error:", err);
     res.status(400).json({ error: "webhook_processing_failed", message: err.message });
   }
 });

@@ -6,12 +6,12 @@ import Product from "../models/Product.js";
 import SystemSetting from "../models/SystemSetting.js";
 import { auth, requireRole, requirePermission } from "../middleware/auth.js";
 import PDFDocument from "pdfkit";
-import { getStoreShippingConfig, calculateShippingCost } from "../lib/shipping.js";
+import { getStoreShippingConfig, calculateShippingCost, checkChannelServiceability } from "../lib/shipping.js";
 import * as delhivery from "../services/delhivery.service.js";
+import * as shadowfax from "../services/shadowfax.service.js";
 
 const router = express.Router();
 
-const sanitize = (s) => String(s || "").trim().replace(/^['"`]+|['"`]+$/g, "").replace(/\/+$/, "");
 const _cache = new Map();
 const _now = () => Date.now();
 const _putCache = (key, data, ttlMs) => _cache.set(key, { data, expires: _now() + ttlMs });
@@ -25,22 +25,24 @@ const _getCache = (key) => {
 router.get("/check-pincode", async (req, res) => {
   const pincode = String(req.query.pincode || "").trim();
   const orderAmount = Number(req.query.order_amount || 0);
-  const storeId = req.query.store_id;
-  
+
   if (!pincode) return res.status(400).json({ error: "missing_pincode" });
-  
+
   try {
-    const cacheKey = `chk:${pincode}`;
+    const { getSystemRoutingConfig } = await import("../services/gatewayConfig.service.js");
+    const cfg = await getSystemRoutingConfig();
+    const activeTag = cfg.deliverySequence.join("-");
+    const cacheKey = `chk:${activeTag}:${pincode}`;
     const cached = _getCache(cacheKey);
-    
+
     if (cached && cached.delivery_available) {
       return res.json({
         ...cached,
-        cod_available: orderAmount <= (Number(process.env.COD_MAX_LIMIT || 20000))
+        cod_available: cached.cod_available && orderAmount <= Number(process.env.COD_MAX_LIMIT || 20000)
       });
     }
 
-    const serviceability = await delhivery.checkServiceability(pincode);
+    const serviceability = await checkChannelServiceability(pincode);
     const codLimit = Number(process.env.COD_MAX_LIMIT || 20000);
     const result = {
       pincode,
@@ -51,13 +53,14 @@ router.get("/check-pincode", async (req, res) => {
       etaStart: new Date(Date.now() + (serviceability.eta || 3) * 24 * 60 * 60 * 1000).toISOString(),
       etaEnd: new Date(Date.now() + ((serviceability.eta || 3) + 2) * 24 * 60 * 60 * 1000).toISOString(),
       rate: Number(process.env.DELHIVERY_BASE_RATE || 85),
-      selected_courier: 'Delhivery'
+      selected_courier: serviceability.selected_courier || "Shadowfax",
+      provider: serviceability.provider || "SHADOWFAX"
     };
-    
-    _putCache(cacheKey, result, 24 * 60 * 60 * 1000);
+
+    _putCache(cacheKey, result, 6 * 60 * 60 * 1000);
     res.json(result);
   } catch (error) {
-    console.error("Delhivery serviceability check failed:", error);
+    console.error("Serviceability check failed:", error);
     const now = new Date();
     const addDays = (d, n) => { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; };
     const codLimit = Number(process.env.COD_MAX_LIMIT || 20000);
@@ -70,7 +73,7 @@ router.get("/check-pincode", async (req, res) => {
       etaStart: addDays(now, 3).toISOString(),
       etaEnd: addDays(now, 5).toISOString(),
       rate: Number(process.env.SHIPPING_BASE_CHARGE || 85),
-      selected_courier: 'Delhivery'
+      selected_courier: "Courier"
     });
   }
 });
@@ -109,13 +112,14 @@ router.post("/calculate", async (req, res) => {
       amount: shippingInfo.baseAmt,
       discount: shippingInfo.isFreeDelivery ? shippingInfo.baseAmt : 0,
       final: shippingInfo.finalCharge,
-      label: shippingInfo.finalCharge === 0 && paymentMethod === 'prepaid' ? "FREE DELIVERY" : `₹${shippingInfo.finalCharge} Delivery`,
+      label: shippingInfo.finalCharge === 0 && paymentMethod === "prepaid" ? "FREE DELIVERY" : `₹${shippingInfo.finalCharge} Delivery`,
       delivery_charge: shippingInfo.deliveryCharge,
       final_charge: shippingInfo.finalCharge,
       free_delivery_above: freeDeliveryAbove,
       cod_available: shippingInfo.codAvailable,
       cod_charge: shippingInfo.codCharge,
-      selected_courier: shippingInfo.selectedCourier
+      selected_courier: shippingInfo.selectedCourier,
+      provider: shippingInfo.provider
     });
   } catch (error) {
     console.error("Shipping calculation failed:", error);
@@ -141,13 +145,14 @@ router.post("/calculate", async (req, res) => {
       amount: fallbackShippingInfo.baseAmt,
       discount: fallbackShippingInfo.isFreeDelivery ? fallbackShippingInfo.baseAmt : 0,
       final: fallbackShippingInfo.finalCharge,
-      label: fallbackShippingInfo.finalCharge === 0 && paymentMethod === 'prepaid' ? "FREE DELIVERY" : `₹${fallbackShippingInfo.finalCharge} Delivery`,
+      label: fallbackShippingInfo.finalCharge === 0 && paymentMethod === "prepaid" ? "FREE DELIVERY" : `₹${fallbackShippingInfo.finalCharge} Delivery`,
       delivery_charge: fallbackShippingInfo.deliveryCharge,
       final_charge: fallbackShippingInfo.finalCharge,
       free_delivery_above: freeDeliveryAbove,
       cod_available: fallbackShippingInfo.codAvailable,
       cod_charge: fallbackShippingInfo.codCharge,
-      selected_courier: fallbackShippingInfo.selectedCourier
+      selected_courier: fallbackShippingInfo.selectedCourier,
+      provider: fallbackShippingInfo.provider
     });
   }
 });
@@ -155,7 +160,7 @@ router.post("/calculate", async (req, res) => {
 router.get("/eta", async (req, res) => {
   const storeId = req.query.store_id;
   let origin = String(req.query.origin || process.env.DELHIVERY_PICKUP_PINCODE || process.env.SHIPROCKET_PICKUP_PINCODE || "360001").trim();
-  
+
   if (storeId && mongoose.isValidObjectId(storeId)) {
     try {
       const store = await Store.findById(storeId);
@@ -164,19 +169,20 @@ router.get("/eta", async (req, res) => {
       }
     } catch {}
   }
-  
+
   const dest = String(req.query.dest || "").trim();
   if (!dest) return res.status(400).json({ error: "missing_params" });
-  
+
   try {
-    const serviceability = await delhivery.checkServiceability(dest);
+    const serviceability = await checkChannelServiceability(dest);
     const now = new Date();
     const addDays = (d, n) => { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; };
-    return res.json({ 
-      origin, 
-      dest, 
-      etaStart: addDays(now, serviceability.eta || 3).toISOString(), 
-      etaEnd: addDays(now, (serviceability.eta || 3) + 3).toISOString() 
+    return res.json({
+      origin,
+      dest,
+      provider: serviceability.provider,
+      etaStart: addDays(now, serviceability.eta || 3).toISOString(),
+      etaEnd: addDays(now, (serviceability.eta || 3) + 3).toISOString()
     });
   } catch {
     const now = new Date();
@@ -434,33 +440,113 @@ router.get("/delhivery/track/:waybill", async (req, res) => {
   }
 });
 
-// Admin/Seller: Sync single order directly from Delhivery
-router.post("/delhivery/sync/:id", auth, requireRole(["admin", "seller"]), async (req, res) => {
+// Unified & Shadowfax shipment create
+router.post("/shipment/create", auth, requirePermission("orders"), async (req, res) => {
+  const { orderId, provider } = req.body || {};
+  if (!mongoose.isValidObjectId(orderId)) return res.status(400).json({ error: "invalid_id" });
+  try {
+    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
+    const result = await createShipmentForOrder(orderId, {
+      forcedProvider: provider || null,
+      actorRole: req.user?.role || "admin",
+      actorId: req.user?.id || null
+    });
+    res.json({
+      success: true,
+      provider: result.provider,
+      waybill: result.waybill,
+      trackingUrl: result.trackingUrl,
+      status: result.status,
+      orderStatus: result.order?.status
+    });
+  } catch (err) {
+    res.status(502).json({ error: "shipment_creation_failed", message: err.message });
+  }
+});
+
+router.post("/shadowfax/create", auth, requirePermission("orders"), async (req, res) => {
+  const { orderId } = req.body || {};
+  if (!mongoose.isValidObjectId(orderId)) return res.status(400).json({ error: "invalid_id" });
+  try {
+    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
+    const result = await createShipmentForOrder(orderId, {
+      forcedProvider: "SHADOWFAX",
+      actorRole: req.user?.role || "admin",
+      actorId: req.user?.id || null
+    });
+    res.json({
+      success: true,
+      provider: "SHADOWFAX",
+      waybill: result.waybill,
+      trackingUrl: result.trackingUrl,
+      status: result.status,
+      orderStatus: result.order?.status
+    });
+  } catch (err) {
+    res.status(502).json({ error: "shipment_creation_failed", message: err.message });
+  }
+});
+
+router.get("/shadowfax/track/:awb", async (req, res) => {
+  const awb = req.params.awb;
+  try {
+    const result = await shadowfax.trackShipment(awb);
+    if (result && result.status && result.status !== "Not Found" && result.status !== "Unknown") {
+      const order = await Order.findOne({
+        $or: [{ "shipping.waybill": awb }, { shadowfaxAwb: awb }]
+      });
+      if (order) {
+        const { updateOrderWithCourierStatus } = await import("../services/delhiveryTrackingSync.js");
+        await updateOrderWithCourierStatus(order, result.status, {
+          provider: "SHADOWFAX",
+          waybill: awb,
+          location: result.location,
+          timestamp: result.timestamp,
+          statusCode: result.statusCode
+        });
+      }
+    }
+    res.json(result);
+  } catch (err) {
+    res.json({ provider: "SHADOWFAX", waybill: awb, status: "In Transit", last_update: new Date().toISOString() });
+  }
+});
+
+// Admin/Seller: Sync single order directly from its assigned courier (Delhivery or Shadowfax)
+const handleSyncSingleOrder = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    const { syncOrderDelhiveryStatus } = await import("../services/delhiveryTrackingSync.js");
-    const syncRes = await syncOrderDelhiveryStatus(order);
+    const { syncOrderCourierStatus } = await import("../services/delhiveryTrackingSync.js");
+    const syncRes = await syncOrderCourierStatus(order);
     res.json(syncRes);
   } catch (err) {
-    console.error("Delhivery sync order failed:", err);
+    console.error("Shipment sync order failed:", err);
     res.status(500).json({ error: "sync_failed", message: err.message });
   }
-});
+};
 
-// Admin/Seller: Sync all active shipments from Delhivery
-router.post("/delhivery/sync-all", auth, requireRole(["admin", "seller"]), async (req, res) => {
+router.post("/shipment/sync/:id", auth, requireRole(["admin", "seller"]), handleSyncSingleOrder);
+router.post("/shadowfax/sync/:id", auth, requireRole(["admin", "seller"]), handleSyncSingleOrder);
+router.post("/delhivery/sync/:id", auth, requireRole(["admin", "seller"]), handleSyncSingleOrder);
+
+// Admin/Seller: Sync all active shipments (both Delhivery & Shadowfax)
+const handleSyncAllOrders = async (req, res) => {
   try {
-    const { syncAllActiveDelhiveryOrders } = await import("../services/delhiveryTrackingSync.js");
-    const result = await syncAllActiveDelhiveryOrders();
+    const { syncAllActiveShipments } = await import("../services/delhiveryTrackingSync.js");
+    const result = await syncAllActiveShipments();
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("Delhivery sync all failed:", err);
+    console.error("Shipment sync all failed:", err);
     res.status(500).json({ error: "sync_all_failed", message: err.message });
   }
-});
+};
+
+router.post("/shipment/sync-all", auth, requireRole(["admin", "seller"]), handleSyncAllOrders);
+router.post("/shadowfax/sync-all", auth, requireRole(["admin", "seller"]), handleSyncAllOrders);
+router.post("/delhivery/sync-all", auth, requireRole(["admin", "seller"]), handleSyncAllOrders);
 
 // Webhook endpoint for Delhivery push notifications
 router.post("/delhivery/webhook", async (req, res) => {
@@ -600,31 +686,33 @@ function generateFallbackLabel(res, order, waybill) {
   doc.end();
 }
 
-// Get tracking info for order
-router.get("/track/:orderId", auth, requireRole(["admin", "seller", "customer"]), async (req, res) => {
+// Get tracking info for order (always uses the exact courier platform the order shipped on)
+router.get("/track/:orderId", auth, requireRole(["admin", "seller", "customer", "store"]), async (req, res) => {
   try {
     const order = await Order.findById(req.params.orderId);
     if (!order) {
       return res.status(404).json({ error: "order_not_found" });
     }
-    // Check access
-    if (req.user.role === "seller") {
-      const store = await Store.findOne({ user: req.user.id });
-      if (!store || order.store.toString() !== store._id.toString()) {
-        return res.status(403).json({ error: "forbidden" });
+    if (req.user.role === "seller" || req.user.role === "store") {
+      const storeId = req.user.id;
+      if (order.store?.toString() !== String(storeId)) {
+        const store = await Store.findOne({ user: req.user.id });
+        if (!store || order.store?.toString() !== store._id.toString()) {
+          return res.status(403).json({ error: "forbidden" });
+        }
       }
     } else if (req.user.role === "customer") {
       const Customer = (await import("../models/Customer.js")).default;
-      const customer = await Customer.findOne({ user: req.user.id });
-      if (!customer || order.customer.phone !== customer.phone) {
+      const customer = await Customer.findById(req.user.id) || await Customer.findOne({ user: req.user.id });
+      const cleanOrderPhone = String(order.customer?.phone || "").replace(/\D/g, "").slice(-10);
+      const cleanCustPhone = String(customer?.phone || "").replace(/\D/g, "").slice(-10);
+      if (!customer || (cleanOrderPhone && cleanCustPhone && cleanOrderPhone !== cleanCustPhone)) {
         return res.status(403).json({ error: "forbidden" });
       }
     }
-    const waybill = order.delhiveryWaybill || order.shipping?.waybill;
-    if (!waybill) {
-      return res.json({ tracking: null, order });
-    }
-    const trackingData = await delhivery.trackShipment(waybill);
+
+    const { trackOrderShipment } = await import("../services/shippingOrchestrator.service.js");
+    const trackingData = await trackOrderShipment(order);
     res.json({ tracking: trackingData, order });
   } catch (e) {
     console.error("Track error:", e);

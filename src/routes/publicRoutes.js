@@ -203,9 +203,12 @@ router.get("/hero-slides", async (req, res) => {
 
 router.get("/settings", async (req, res) => {
   try {
-    const settings = await SystemSetting.findOne();
+    const { getSystemRoutingConfig } = await import("../services/gatewayConfig.service.js");
+    const routing = await getSystemRoutingConfig();
     res.json({
-      freeDeliveryAbove: settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999)
+      freeDeliveryAbove: routing.freeDeliveryAbove,
+      activeDeliveryChannel: routing.deliverySequence[0] || "DELHIVERY",
+      easySplitEnabled: routing.easySplitEnabled
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch settings" });

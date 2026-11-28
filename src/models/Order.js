@@ -35,7 +35,8 @@ const orderSchema = new mongoose.Schema(
     adminRevenue: { type: Number, default: 0 }, // Admin's cut
     couponCode: { type: String, default: "" },
     couponDiscount: { type: Number, default: 0 },
-    paymentMethod: { type: String, enum: ["CASHFREE", "MANUAL", "COD"], default: "CASHFREE" },
+    paymentMethod: { type: String, enum: ["CASHFREE", "RAZORPAY", "MANUAL", "COD"], default: "CASHFREE" },
+    paymentGateway: { type: String, enum: ["CASHFREE", "RAZORPAY", "MANUAL"], default: "CASHFREE" },
     paymentStatus: { 
       type: String, 
       enum: ["PENDING", "PAID", "PARTIAL_PAID", "PARTIALLY_PAID", "FAILED", "REFUNDED", "PARTIALLY_REFUNDED"], 
@@ -44,6 +45,21 @@ const orderSchema = new mongoose.Schema(
     cashfreeOrderId: { type: String },
     cashfreePaymentId: { type: String },
     cashfreeSignature: { type: String },
+    razorpayOrderId: { type: String },
+    razorpayPaymentId: { type: String },
+    razorpaySignature: { type: String },
+    splitDetails: {
+      enabled: { type: Boolean, default: false },
+      gateway: { type: String, default: "" },
+      vendorId: { type: String, default: "" },
+      sellerAmount: { type: Number, default: 0 },
+      adminAmount: { type: Number, default: 0 },
+      transferId: { type: String, default: "" },
+      settlementMode: { type: String, default: "ON_DELIVERY" },
+      status: { type: String, enum: ["NONE", "PENDING", "ON_HOLD", "SETTLED", "REVERSED", "FAILED"], default: "NONE" },
+      settledAt: { type: Date },
+      error: { type: String, default: "" }
+    },
     codDueAmount: { type: Number, default: 0 },
     status: { 
       type: String, 
@@ -75,6 +91,10 @@ const orderSchema = new mongoose.Schema(
       status: { type: String },
       trackingUrl: { type: String }
     },
+    delhiveryWaybill: { type: String, default: "" },
+    shadowfaxAwb: { type: String, default: "" },
+    shadowfaxOrderId: { type: String, default: "" },
+    shipment_status: { type: String, default: "" },
     shippingAddress: {
       line1: { type: String, required: true },
       line2: { type: String, default: "" },

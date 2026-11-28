@@ -11,6 +11,7 @@ import SubCategory from "../models/SubCategory.js";
 import Brand from "../models/Brand.js";
 import AuditLog from "../models/AuditLog.js";
 import StockTxn from "../models/StockTxn.js";
+import { restoreOrderStock } from "../lib/inventory.js";
 import { sendEmail, sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
 import { delCache, bumpCacheVersion } from "../lib/redis.js";
 
@@ -319,26 +320,53 @@ router.post("/change-password", protect, async (req, res) => {
 // Update store profile
 router.put("/profile", protect, async (req, res) => {
   try {
-    const { name, phone, address, gstNumber, pickupAddress, pickupName, pickupPhone, delhiveryPickupLocation, shiprocketEmail, shiprocketPassword, image, sellerAvatar, currentPassword, bankDetails, upiId } = req.body;
+    const {
+      name,
+      phone,
+      address,
+      gstNumber,
+      pickupAddress,
+      pickupName,
+      pickupPhone,
+      delhiveryPickupLocation,
+      shadowfaxPickupCode,
+      shiprocketEmail,
+      shiprocketPassword,
+      image,
+      sellerAvatar,
+      currentPassword,
+      bankDetails,
+      upiId,
+      panNumber,
+      businessType,
+      legalBusinessName,
+      contactName,
+      cinNumber,
+      splitPayoutEnabled
+    } = req.body;
     const store = await Store.findById(req.store._id);
 
     const cleanStr = (val) => String(val || "").trim();
 
-    // 1. Bank Details / UPI change check
+    // 1. Bank Details / UPI / KYC change check
     const isBankChanged = () => {
       if (bankDetails !== undefined) {
         if (
           cleanStr(bankDetails.accountNumber) !== cleanStr(store.bankDetails?.accountNumber) ||
           cleanStr(bankDetails.ifscCode) !== cleanStr(store.bankDetails?.ifscCode) ||
           cleanStr(bankDetails.accountName) !== cleanStr(store.bankDetails?.accountName) ||
-          cleanStr(bankDetails.bankName) !== cleanStr(store.bankDetails?.bankName)
+          cleanStr(bankDetails.bankName) !== cleanStr(store.bankDetails?.bankName) ||
+          (bankDetails.accountType && cleanStr(bankDetails.accountType) !== cleanStr(store.bankDetails?.accountType || "CURRENT"))
         ) {
           return true;
         }
       }
-      if (upiId !== undefined && cleanStr(upiId) !== cleanStr(store.upiId)) {
-        return true;
-      }
+      if (upiId !== undefined && cleanStr(upiId) !== cleanStr(store.upiId)) return true;
+      if (panNumber !== undefined && cleanStr(panNumber).toUpperCase() !== cleanStr(store.panNumber).toUpperCase()) return true;
+      if (businessType !== undefined && cleanStr(businessType) !== cleanStr(store.businessType)) return true;
+      if (legalBusinessName !== undefined && cleanStr(legalBusinessName) !== cleanStr(store.legalBusinessName)) return true;
+      if (contactName !== undefined && cleanStr(contactName) !== cleanStr(store.contactName)) return true;
+      if (cinNumber !== undefined && cleanStr(cinNumber).toUpperCase() !== cleanStr(store.cinNumber).toUpperCase()) return true;
       return false;
     };
 
@@ -354,7 +382,7 @@ router.put("/profile", protect, async (req, res) => {
       return false;
     };
 
-    const isPickupChanged = 
+    const isPickupChanged =
       isAddressDiff() ||
       (pickupName !== undefined && cleanStr(pickupName) !== cleanStr(store.pickupName)) ||
       (pickupPhone !== undefined && cleanStr(pickupPhone) !== cleanStr(store.pickupPhone)) ||
@@ -369,7 +397,7 @@ router.put("/profile", protect, async (req, res) => {
           error: bankRequiresPassword && pickupRequiresPassword
             ? "Current password is required to update bank details and pickup location"
             : bankRequiresPassword
-            ? "Current password is required to update bank/UPI details"
+            ? "Current password is required to update bank/KYC/UPI details"
             : "Current password is required to update pickup location"
         });
       }
@@ -387,24 +415,37 @@ router.put("/profile", protect, async (req, res) => {
       store.shiprocketEmail = shiprocketEmail !== undefined ? shiprocketEmail : store.shiprocketEmail;
       store.shiprocketPassword = shiprocketPassword !== undefined ? shiprocketPassword : store.shiprocketPassword;
       store.delhiveryPickupLocation = delhiveryPickupLocation !== undefined ? delhiveryPickupLocation : store.delhiveryPickupLocation;
+      if (shadowfaxPickupCode !== undefined) store.shadowfaxPickupCode = shadowfaxPickupCode;
 
-      // Update bank details once authenticated
-      if (bankDetails !== undefined) store.bankDetails = bankDetails;
-      if (upiId !== undefined) store.upiId = upiId;
+      // Update bank & KYC details once authenticated
+      if (bankDetails !== undefined) {
+        store.bankDetails = {
+          accountName: cleanStr(bankDetails.accountName),
+          accountNumber: cleanStr(bankDetails.accountNumber),
+          ifscCode: cleanStr(bankDetails.ifscCode).toUpperCase(),
+          bankName: cleanStr(bankDetails.bankName),
+          accountType: bankDetails.accountType === "SAVINGS" ? "SAVINGS" : "CURRENT"
+        };
+      }
+      if (upiId !== undefined) store.upiId = cleanStr(upiId);
+      if (panNumber !== undefined) store.panNumber = cleanStr(panNumber).toUpperCase();
+      if (businessType !== undefined) store.businessType = businessType;
+      if (legalBusinessName !== undefined) store.legalBusinessName = cleanStr(legalBusinessName);
+      if (contactName !== undefined) store.contactName = cleanStr(contactName);
+      if (cinNumber !== undefined) store.cinNumber = cleanStr(cinNumber).toUpperCase();
+      if (splitPayoutEnabled !== undefined) store.splitPayoutEnabled = Boolean(splitPayoutEnabled);
 
       // Pickup Location logic: First time vs Update Approval
       let pickupPendingApproval = false;
       if (pickupAddress && isPickupChanged) {
         const isFirstTime = !store.pickupAddress?.line1 && !store.pickupAddress?.pincode;
         if (isFirstTime) {
-          // First time adding pickup location: Directly active without admin approval
           store.pickupAddress = pickupAddress;
           if (pickupName) store.pickupName = pickupName;
           if (pickupPhone) store.pickupPhone = pickupPhone;
           store.pickupAddressStatus = "ACTIVE";
           store.pendingPickupAddress = null;
         } else {
-          // Updating existing pickup location: Goes into pending approval
           store.pendingPickupAddress = {
             line1: pickupAddress.line1 || "",
             line2: pickupAddress.line2 || "",
@@ -422,8 +463,7 @@ router.put("/profile", protect, async (req, res) => {
         if (pickupName && !store.pickupAddressStatus?.includes("PENDING")) store.pickupName = pickupName;
         if (pickupPhone && !store.pickupAddressStatus?.includes("PENDING")) store.pickupPhone = pickupPhone;
       }
-      
-      // Update image if provided
+
       if (image) {
         if (typeof image === "string") {
           store.image = { url: image };
@@ -431,8 +471,7 @@ router.put("/profile", protect, async (req, res) => {
           store.image = image;
         }
       }
-      
-      // Update seller avatar if provided
+
       if (sellerAvatar !== undefined) {
         if (sellerAvatar) {
           if (typeof sellerAvatar === "string") {
@@ -446,11 +485,33 @@ router.put("/profile", protect, async (req, res) => {
       }
 
       const updatedStore = await store.save();
-      const respObj = updatedStore.toObject();
+
+      // Auto-sync Cashfree Easy Split & Razorpay Route accounts when bank/KYC details are updated
+      let gatewaySync = null;
+      if (bankRequiresPassword || (gstNumber !== undefined && (store.bankDetails?.accountNumber || store.upiId))) {
+        try {
+          const [{ syncCashfreeVendor }, { syncRazorpayLinkedAccount }] = await Promise.all([
+            import("../services/cashfreeSplit.service.js"),
+            import("../services/razorpay.service.js")
+          ]);
+          const [cfRes, rzpRes] = await Promise.all([
+            syncCashfreeVendor(updatedStore),
+            syncRazorpayLinkedAccount(updatedStore)
+          ]);
+          gatewaySync = { cashfree: cfRes, razorpay: rzpRes };
+        } catch (syncErr) {
+          console.warn("Auto payout gateway sync note:", syncErr.message);
+        }
+      }
+
+      const fresh = await Store.findById(updatedStore._id).select("-password").lean();
+      const respObj = fresh || updatedStore.toObject();
+      delete respObj.password;
       respObj.pickupPendingApproval = pickupPendingApproval;
       if (pickupPendingApproval) {
         respObj.pickupMessage = "New pickup location submitted and pending admin approval. Your current pickup location remains active.";
       }
+      if (gatewaySync) respObj.gatewaySync = gatewaySync;
       res.json(respObj);
     } else {
       res.status(404).json({ error: "Store not found" });
@@ -458,6 +519,34 @@ router.put("/profile", protect, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to update profile" });
+  }
+});
+
+// Seller: Manually sync/verify Easy Split (Cashfree + Razorpay Route) payout account
+router.post("/payout-account/sync", protect, async (req, res) => {
+  try {
+    const store = await Store.findById(req.store._id);
+    if (!store) return res.status(404).json({ error: "Store not found" });
+
+    const [{ syncCashfreeVendor }, { syncRazorpayLinkedAccount }] = await Promise.all([
+      import("../services/cashfreeSplit.service.js"),
+      import("../services/razorpay.service.js")
+    ]);
+
+    const [cashfreeRes, razorpayRes] = await Promise.all([
+      syncCashfreeVendor(store),
+      syncRazorpayLinkedAccount(store)
+    ]);
+
+    const updated = await Store.findById(req.store._id).select("-password").lean();
+    res.json({
+      success: true,
+      store: updated,
+      cashfree: cashfreeRes,
+      razorpay: razorpayRes
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to sync payout accounts" });
   }
 });
 
@@ -552,7 +641,7 @@ router.get("/orders", protect, async (req, res) => {
   }
 });
 
-// Sync ALL orders with Delhivery for this seller
+// Sync ALL orders with active courier (Delhivery or Shadowfax) for this seller
 router.post("/orders/sync-all", protect, async (req, res) => {
   try {
     const { syncOrderDelhiveryStatus } = await import("../services/delhiveryTrackingSync.js");
@@ -560,7 +649,8 @@ router.post("/orders/sync-all", protect, async (req, res) => {
       store: req.store._id,
       $or: [
         { "shipping.waybill": { $exists: true, $ne: "" } },
-        { delhiveryWaybill: { $exists: true, $ne: "" } }
+        { delhiveryWaybill: { $exists: true, $ne: "" } },
+        { shadowfaxAwb: { $exists: true, $ne: "" } }
       ],
       status: { $nin: ["CANCELLED"] }
     });
@@ -601,6 +691,14 @@ router.patch("/orders/:id/status", protect, async (req, res) => {
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
     order.status = req.body.status;
+    if (req.body.status === "CANCELLED" && order.stockDeducted) {
+      await restoreOrderStock(order, {
+        reason: "Store manager updated status to CANCELLED",
+        cancelledBy: "store",
+        actorId: req.store._id.toString(),
+        actorRole: "store"
+      });
+    }
     if (["DELIVERED", "FULFILLED"].includes(req.body.status)) {
       order.paymentStatus = "PAID";
       try {
@@ -727,48 +825,12 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
     }
 
     // Restore stock if it was previously deducted
-    if (order.stockDeducted) {
-      for (const item of order.items) {
-        const qty = item.quantity;
-        let restoredVariant = false;
-        if (item.variantSku) {
-          const res = await Product.updateOne(
-            { _id: item.product, "variants.sku": item.variantSku },
-            { $inc: { "variants.$.stock": qty } }
-          );
-          if (res.modifiedCount > 0) restoredVariant = true;
-        }
-        if (!restoredVariant) {
-          await Product.updateOne(
-            { _id: item.product },
-            { $inc: { stock: qty } }
-          );
-        }
-
-        try {
-          await StockTxn.create({
-            product: item.product,
-            type: "RESTORE",
-            quantity: qty,
-            refType: "CANCEL",
-            note: `Order cancelled by store #${order.orderNumber || order._id.toString().slice(-6).toUpperCase()}`,
-            variantSku: item.variantSku || ""
-          });
-        } catch (txnErr) {}
-      }
-
-      // Update product stock summary
-      const productIds = order.items.map(i => i.product.toString());
-      for (const id of productIds) {
-        const p = await Product.findById(id);
-        if (p && p.variants && p.variants.length > 0) {
-          const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
-          p.stock = sum;
-          await p.save();
-        }
-      }
-      order.stockDeducted = false;
-    }
+    await restoreOrderStock(order, {
+      reason: reason || "Cancelled by store",
+      cancelledBy: "store",
+      actorId: req.store._id.toString(),
+      actorRole: "store"
+    });
 
     order.status = "CANCELLED";
 
@@ -793,36 +855,32 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
       console.error("Seller wallet reversal failed on store cancellation:", walletRevErr);
     }
 
-    // Initiate Cashfree refund if order was paid online
-    const amountPaid = order.paymentStatus === "PAID" && ["CASHFREE", "COD"].includes(order.paymentMethod)
+    // Initiate gateway refund (Cashfree or Razorpay) if order was paid online
+    const amountPaid = order.paymentStatus === "PAID" && ["CASHFREE", "RAZORPAY", "COD"].includes(order.paymentMethod)
       ? (order.paymentMethod === "COD" ? (order.totalEstimate - order.codDueAmount) : order.totalEstimate)
       : 0;
 
-    if (amountPaid > 0 && order.cashfreeOrderId) {
+    if (amountPaid > 0 && (order.cashfreeOrderId || order.razorpayOrderId)) {
       const refundAmount = Math.max(0, Math.round((amountPaid * 0.95) * 100) / 100);
-      const deductionAmount = amountPaid - refundAmount;
 
       order.refundAmount = refundAmount;
       order.refundReason = reason || "Cancelled by store";
       order.refundStatus = "PENDING";
 
       try {
-        const cashfree = (await import("../lib/cashfree.js")).default;
-        const refundPayload = {
-          refund_id: `refund_${order._id.toString()}_${Date.now()}`,
-          refund_amount: refundAmount,
-          refund_note: reason || "Cancelled by store",
-          refund_speed: "STANDARD"
-        };
-
-        const { data } = await cashfree.post(
-          `/pg/orders/${order.cashfreeOrderId}/refunds`,
-          refundPayload
-        );
-
-        order.refundId = data.refund_id;
-      } catch (cashfreeErr) {
-        console.error("Cashfree store cancellation refund failed:", cashfreeErr.response?.data || cashfreeErr.message);
+        const { refundOrderPayment } = await import("../services/paymentGateway.service.js");
+        const refRes = await refundOrderPayment({
+          order,
+          refundAmount,
+          reason: reason || "Cancelled by store"
+        });
+        order.refundId = refRes.refundId;
+        order.refundStatus = refRes.status || "PENDING";
+        if (order.splitDetails?.enabled) {
+          order.splitDetails.status = "REVERSED";
+        }
+      } catch (refundErr) {
+        console.error("Gateway store cancellation refund failed:", refundErr.response?.data || refundErr.message);
         order.refundStatus = "FAILED";
         await order.save();
 
@@ -856,317 +914,79 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
   }
 });
 
-// Create Delhivery shipment (seller)
-router.post("/orders/:id/delhivery/create", protect, async (req, res) => {
+// Unified seller shipment creation handler (routes through admin-enabled Delhivery/Shadowfax)
+const handleSellerShipmentCreate = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const order = await Order.findOne({ _id: req.params.id, store: req.store._id });
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    // If shipment was already created and waybill is present, return it immediately
-    if (order.delhiveryWaybill || order.shipping?.waybill) {
-      const waybill = order.delhiveryWaybill || order.shipping.waybill;
-      const trackingUrl = order.shipping?.trackingUrl || `https://www.delhivery.com/track/package/${waybill}`;
-      return res.json({ success: true, waybill, trackingUrl, status: order.status, message: "Shipment already exists for this order." });
-    }
-
-    const Customer = (await import("../models/Customer.js")).default;
-    const { createShipment, checkServiceability, createWarehouse, getShipmentByOrderId } = await import("../services/delhivery.service.js");
-
-    let pickupPincode = req.store.pickupAddress?.pincode || process.env.DELHIVERY_PICKUP_PINCODE || "360001";
-    const baseLocationName = req.store.name || "Warehouse";
-    const pickupLocationName = `${baseLocationName}_${String(pickupPincode).trim()}`.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
-    let pickupName = req.store.pickupName || req.store.name || process.env.DELHIVERY_PICKUP_NAME || "Warehouse";
-    let pickupAddressLine = `${req.store.pickupAddress?.line1 || ''} ${req.store.pickupAddress?.line2 || ''}`.trim() || process.env.DELHIVERY_PICKUP_ADDRESS || "Address";
-    let pickupCity = req.store.pickupAddress?.city || process.env.DELHIVERY_PICKUP_CITY || "City";
-    let pickupState = req.store.pickupAddress?.state || process.env.DELHIVERY_PICKUP_STATE || "State";
-    let pickupPhone = req.store.pickupPhone || req.store.phone || process.env.DELHIVERY_PICKUP_PHONE || "9876543210";
-
-    try {
-      await createWarehouse({
-        name: pickupLocationName,
-        pin: pickupPincode,
-        phone: pickupPhone,
-        add: pickupAddressLine,
-        city: pickupCity,
-        state: pickupState
-      });
-    } catch (whErr) {
-      console.warn("Auto warehouse registration warning:", whErr.message);
-    }
-
-    let addr = order.shippingAddress || {};
-    if (!addr.pincode || !addr.line1) {
-      const cust = await Customer.findOne({ phone: order.customer.phone });
-      if (cust) {
-        if (cust.address) {
-          const pincodeMatch = cust.address.match(/\b(\d{6})\b/);
-          const cityStateMatch = cust.address.match(/,\s*([^,]+),\s*([^,]+)\s*-\s*\d{6}/);
-          addr = {
-            line1: cust.address.split(',').slice(0, 2).join(',').trim(),
-            line2: '',
-            city: cityStateMatch ? cityStateMatch[1].trim() : '',
-            state: cityStateMatch ? cityStateMatch[2].trim() : '',
-            pincode: pincodeMatch ? pincodeMatch[1] : (cust.kyc?.pincode || '')
-          };
-        }
-      }
-    }
-
-    if (!addr.pincode || !addr.line1) {
-      return res.status(400).json({ error: "shipping_address_missing", message: "Customer shipping address or pincode is incomplete." });
-    }
-
-    const productIds = (order.items || []).map(it => it.product);
-    const products = await Product.find({ _id: { $in: productIds } });
-
-    let totalWeightGrams = 0;
-
-    const orderItems = (order.items || []).map(it => {
-      const p = products.find(prod => prod._id.toString() === it.product.toString());
-      let productWeight = p?.weight || 0;
-      
-      if (it.variantId && p?.variants) {
-        const variant = p.variants.find(v => v._id.toString() === it.variantId.toString());
-        if (variant) {
-          productWeight = variant.weight || productWeight;
-        }
-      }
-
-      totalWeightGrams += (productWeight * it.quantity);
-
-      // Use order item price, but fallback to lineTotal/qty when the stored unit price is clearly too low.
-      const reportedUnitPrice = Number(it.price || p?.sellingPrice || 0);
-      const fallbackUnitPrice = it.quantity ? Number((it.lineTotal / it.quantity).toFixed(2)) : reportedUnitPrice;
-      const orderAmount = Number(order.totalEstimate || order.productTotal || 0);
-      const useFallbackPrice = reportedUnitPrice > 0
-        ? (reportedUnitPrice * it.quantity < orderAmount * 0.5 && orderAmount > 20)
-        : true;
-      const unitPrice = useFallbackPrice ? fallbackUnitPrice : reportedUnitPrice;
-      
-      return {
-        name: it.name,
-        sku: it.variantSku || p?.sku || it.product.toString(),
-        qty: it.quantity,
-        selling_price: Number(unitPrice),
-        discount: Number(it.discountPerUnit || 0),
-        tax: Number(p?.gst || 0),
-        hsn: String(p?.hsnCode || "9999")
-      };
+    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
+    const forcedProvider = req.body?.provider || null;
+    const result = await createShipmentForOrder(order, {
+      forcedProvider,
+      actorRole: "store",
+      actorId: req.store._id
     });
 
-    const weightKg = Math.max(totalWeightGrams / 1000, 0.05);
-    const cleanPhone = String(order.customer.phone || "").replace(/\D/g, "").slice(-10);
-
-    // Helper to sanitize strings (trim, remove extra spaces)
-    const sanitize = (s) => String(s || "").trim();
-
-    const isCod = order.paymentMethod === "COD";
-    const codDue = Number(order.codDueAmount || 0);
-    const totalEst = Number(order.totalEstimate || 0);
-    const codAmount = isCod
-      ? Math.max(1, codDue > 0 ? codDue : (totalEst > 0 ? Math.round(totalEst * 0.85) : 1))
-      : 0;
-    const finalTotalAmount = Math.max(1, totalEst > 0 ? totalEst : (codAmount || 1));
-
-    const shipmentData = {
-      format: "json",
-      data: {
-        pickup_location: pickupLocationName,
-        shipments: [
-          {
-            add: sanitize(addr.line1),
-            address2: sanitize(addr.line2),
-            city: sanitize(addr.city),
-            country: "India",
-            name: sanitize(order.customer.name),
-            phone: cleanPhone,
-            pin: sanitize(addr.pincode),
-            state: sanitize(addr.state),
-            order: order._id.toString(),
-            payment_mode: isCod ? "COD" : "Pre-paid",
-            shipping_mode: "Surface",
-            return_name: sanitize(pickupName),
-            return_address: sanitize(pickupAddressLine),
-            return_city: sanitize(pickupCity),
-            return_pin: sanitize(pickupPincode),
-            return_state: sanitize(pickupState),
-            return_phone: sanitize(pickupPhone),
-            products_desc: sanitize(orderItems.map(i => i.name).join(", ")),
-            order_date: new Date().toISOString().split("T")[0],
-            total_amount: finalTotalAmount,
-            seller_name: sanitize(pickupName),
-            seller_add: sanitize(pickupAddressLine),
-            seller_city: sanitize(pickupCity),
-            seller_pin: sanitize(pickupPincode),
-            seller_state: sanitize(pickupState),
-            seller_phone: sanitize(pickupPhone),
-            seller_gst_tin: sanitize(req.store.gstNumber),
-            ewaybill_no: "",
-            ewaybill_date: "",
-            ewaybill_validity: "",
-            ewaybill_value: 0,
-            weight: Number(weightKg.toFixed(2)),
-            products: orderItems.map(item => ({
-              ...item,
-              name: sanitize(item.name),
-              sku: sanitize(item.sku),
-              qty: Number(item.qty),
-              selling_price: Number(item.selling_price),
-              discount: Number(item.discount),
-              tax: Number(item.tax),
-              hsn_code: sanitize(item.hsn)
-            }))
-          }
-        ]
-      }
-    };
-
-    if (isCod) {
-      shipmentData.data.shipments[0].cod_amount = codAmount;
-      shipmentData.data.shipments[0].total_amount = finalTotalAmount;
-    }
-
-    console.log("Sending to Delhivery:", JSON.stringify(shipmentData, null, 2));
-    
-    let result = null;
-    let waybill = '';
-    try {
-      result = await createShipment(shipmentData);
-      console.log("Delhivery response:", result);
-      waybill = result?.waybill || result?.packages?.[0]?.waybill || result?.packages?.[0]?.wbn || result?.shipments?.[0]?.waybill || result?.upload_wbn || '';
-    } catch (createErr) {
-      console.warn("Seller Delhivery createShipment error:", createErr.message);
-      const errStr = String(createErr.message || "");
-      const wbnMatch = errStr.match(/\b\d{12,14}\b/);
-      if (wbnMatch) {
-        waybill = wbnMatch[0];
-      } else if (/already\s*exist|duplicate/i.test(errStr)) {
-        const existing = await getShipmentByOrderId(order._id.toString()) || (order.orderNumber ? await getShipmentByOrderId(order.orderNumber) : null);
-        if (existing?.waybill) {
-          waybill = existing.waybill;
-        }
-      }
-      if (!waybill) throw createErr;
-    }
-
-    // Secondary check if waybill not yet populated
-    if (!waybill) {
-      const existing = await getShipmentByOrderId(order._id.toString()) || (order.orderNumber ? await getShipmentByOrderId(order.orderNumber) : null);
-      if (existing?.waybill) {
-        waybill = existing.waybill;
-      }
-    }
-    
-    if (waybill) {
-      const trackingUrl = `https://www.delhivery.com/track/package/${waybill}`;
-      order.shipping = { provider: "DELHIVERY", waybill, status: "Manifested", trackingUrl };
-      order.delhiveryWaybill = waybill;
-      order.shipment_status = "Manifested";
-      order.shippingAddress = addr;
-      order.status = "SHIPPED";
-      await order.save();
-
-      // Send Customer Dispatched & Tracking Email
-      sendCustomerOrderStatusUpdateEmail(order, "SHIPPED").catch(err => {
-        console.warn("Failed to send shipment email from store:", err?.message || err);
-      });
-
-      await AuditLog.create({
-        actorId: req.store._id,
-        actorRole: "store",
-        type: "ORDER_STATUS",
-        entityType: "ORDER",
-        entityId: order._id.toString(),
-        note: `Delhivery shipment created. Waybill: ${waybill}. Order marked as SHIPPED.`
-      });
-
-      try {
-        const { notifyAdmin } = await import("../lib/socket.js");
-        notifyAdmin("order_status_updated", {
-          orderId: order._id,
-          orderNumber: order.orderNumber,
-          status: "SHIPPED",
-          delhiveryStatus: "Manifested",
-          waybill
-        });
-      } catch {}
-
-      return res.json({ success: true, waybill, trackingUrl, status: order.status });
-    }
-
-    return res.status(400).json({ error: "shipment_creation_failed", message: "Failed to generate waybill from Delhivery.", details: result });
+    return res.json({
+      success: true,
+      provider: result.provider,
+      waybill: result.waybill,
+      trackingUrl: result.trackingUrl,
+      status: result.order?.status || order.status,
+      message: result.alreadyExists ? "Shipment already exists for this order." : `Shipment created via ${result.provider}.`
+    });
   } catch (err) {
-    console.error("Seller Delhivery create failed:", err.message || err);
-    res.status(502).json({ error: "shipment_creation_failed", message: err.message || "Failed to create shipment with Delhivery" });
+    console.error("Seller shipment create failed:", err.message || err);
+    res.status(502).json({ error: "shipment_creation_failed", message: err.message || "Failed to create shipment" });
   }
-});
+};
 
-// Sync live Delhivery status for order (seller)
-router.post("/orders/:id/delhivery/sync", protect, async (req, res) => {
+router.post("/orders/:id/shipment/create", protect, handleSellerShipmentCreate);
+router.post("/orders/:id/delhivery/create", protect, handleSellerShipmentCreate);
+
+// Unified live tracking sync for seller order (strictly queries order's own courier provider)
+const handleSellerShipmentSync = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const order = await Order.findOne({ _id: req.params.id, store: req.store._id });
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    const { syncOrderDelhiveryStatus } = await import("../services/delhiveryTrackingSync.js");
-    const syncRes = await syncOrderDelhiveryStatus(order);
+    const { syncOrderCourierStatus } = await import("../services/delhiveryTrackingSync.js");
+    const syncRes = await syncOrderCourierStatus(order);
     res.json(syncRes);
   } catch (err) {
-    console.error("Seller Delhivery sync failed:", err);
+    console.error("Seller shipment sync failed:", err);
     res.status(500).json({ error: "sync_failed", message: err.message });
   }
-});
+};
 
-// Download Delhivery Label (seller) - Always returns authentic PDF
-router.get("/orders/:id/delhivery/label/:waybill", protect, async (req, res) => {
+router.post("/orders/:id/shipment/sync", protect, handleSellerShipmentSync);
+router.post("/orders/:id/delhivery/sync", protect, handleSellerShipmentSync);
+
+// Unified shipping label download (prints Delhivery or Shadowfax PDF label based on order provider)
+const handleSellerShipmentLabel = async (req, res) => {
   const waybill = req.params.waybill;
   try {
     const order = await Order.findOne({ _id: req.params.id, store: req.store._id });
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    const { generateLabel } = await import("../services/delhivery.service.js");
-    const labelResult = await generateLabel([waybill]);
+    const { generateOrderLabelBuffer } = await import("../services/shippingOrchestrator.service.js");
+    const pdfBuffer = await generateOrderLabelBuffer(order, waybill);
+    const providerTag = String(order.shipping?.provider || "courier").toLowerCase();
 
-    // If Delhivery returns direct PDF buffer, stream it immediately
-    if (labelResult.pdfBuffer) {
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
-      return res.send(labelResult.pdfBuffer);
-    }
-
-    // Generate authentic Delhivery PDF label with vector Code 128 barcodes
-    const { generateDelhiveryPdfLabel } = await import("../lib/delhiveryPdfGenerator.js");
-    const packageData = labelResult.data?.packages?.[0] || labelResult.data || {};
-    const pdfBuffer = await generateDelhiveryPdfLabel({
-      order,
-      waybill,
-      packageData,
-      store: req.store
-    });
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
+    res.setHeader("Content-Disposition", `inline; filename=${providerTag}_${waybill}.pdf`);
     return res.send(pdfBuffer);
   } catch (err) {
-    console.error("Seller delhivery label failed:", err.response?.data || err.message);
-    try {
-      const order = await Order.findOne({ _id: req.params.id, store: req.store._id }).lean();
-      if (!order) return res.status(404).send("Order not found");
-      const { generateDelhiveryPdfLabel } = await import("../lib/delhiveryPdfGenerator.js");
-      const pdfBuffer = await generateDelhiveryPdfLabel({
-        order,
-        waybill,
-        packageData: {},
-        store: req.store
-      });
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
-      return res.send(pdfBuffer);
-    } catch (fallbackErr) {
-      res.status(500).json({ error: "label_generation_failed", message: fallbackErr.message });
-    }
+    console.error("Seller label generation failed:", err.message);
+    res.status(500).json({ error: "label_generation_failed", message: err.message });
   }
-});
+};
+
+router.get("/orders/:id/shipment/label/:waybill", protect, handleSellerShipmentLabel);
+router.get("/orders/:id/delhivery/label/:waybill", protect, handleSellerShipmentLabel);
 
 // Get dashboard stats
 router.get("/dashboard", protect, async (req, res) => {

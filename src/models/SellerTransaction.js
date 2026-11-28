@@ -9,8 +9,12 @@ const sellerTransactionSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["EARNING", "PAYOUT", "DEDUCTION"],
+      enum: ["EARNING", "PAYOUT", "DEDUCTION", "SPLIT_SETTLEMENT"],
       required: true
+    },
+    gateway: {
+      type: String,
+      default: ""
     },
     amount: {
       type: Number,

@@ -139,15 +139,42 @@ router.post("/bulk-in", auth, requirePermission("inventory"), async (req, res) =
   res.status(200).json({ success: true, updated: results.length, results });
 });
 
-// History: list recent stock-in records
+// History: list stock movement records (Stock-In, Order Deductions, Cancellations/Reversals, Adjustments)
 router.get("/history", auth, requirePermission("inventory"), async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
-  const items = await StockTxn.find({ type: "ADDED" })
-    .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(limit)
-    .populate("product", "name store section");
+
+  const filter = {};
+  const typeQuery = String(req.query.type || "").trim().toUpperCase();
+
+  if (typeQuery && typeQuery !== "ALL") {
+    if (typeQuery === "ADDED" || typeQuery === "STOCK_IN") {
+      filter.type = "ADDED";
+    } else if (typeQuery === "ORDER" || typeQuery === "DEDUCTION" || typeQuery === "SOLD") {
+      filter.type = { $in: ["ORDER", "SOLD", "DEDUCTION"] };
+    } else if (typeQuery === "RESTORE" || typeQuery === "REVERSAL" || typeQuery === "RETURN") {
+      filter.type = { $in: ["RESTORE", "REVERSAL", "RETURN"] };
+    } else if (typeQuery === "ADJUST") {
+      filter.type = "ADJUST";
+    } else {
+      filter.type = typeQuery;
+    }
+  }
+
+  if (req.query.productId && mongoose.isValidObjectId(req.query.productId)) {
+    filter.product = req.query.productId;
+  }
+
+  const [total, items] = await Promise.all([
+    StockTxn.countDocuments(filter),
+    StockTxn.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate("product", "name store section sku")
+      .populate("order", "orderNumber status")
+  ]);
+
   const out = items.map((x) => ({
     id: x._id.toString(),
     productId: x.product?._id?.toString?.() || "",
@@ -155,13 +182,18 @@ router.get("/history", auth, requirePermission("inventory"), async (req, res) =>
     variantSku: x.variantSku || "",
     store: x.product?.store || "",
     section: x.product?.section || "",
+    type: x.type || "ADDED",
+    refType: x.refType || "MANUAL",
+    refId: x.refId || "",
+    orderNumber: x.order?.orderNumber || (x.refType === "ORDER" || x.refType === "CANCEL" ? x.refId : ""),
     quantity: x.quantity,
     note: x.note || "",
-    before: x.before,
-    after: x.after,
+    before: x.before ?? 0,
+    after: x.after ?? 0,
     createdAt: x.createdAt
   }));
-  res.json({ page, limit, count: out.length, items: out });
+
+  res.json({ page, limit, total, count: out.length, items: out });
 });
 
 // Summary analytics
@@ -239,7 +271,7 @@ export default router;
 // Overview: total, reserved, available per SKU
 router.get("/overview", auth, requirePermission("inventory"), async (req, res) => {
   const reservedAgg = await Order.aggregate([
-    { $match: { status: { $in: ["NEW", "PENDING_CASH_APPROVAL", "CONFIRMED"] } } },
+    { $match: { stockDeducted: { $ne: true }, status: { $in: ["NEW", "PENDING_CASH_APPROVAL"] } } },
     { $unwind: "$items" },
     { $group: { _id: { productId: "$items.product", variantSku: "$items.variantSku" }, reserved: { $sum: "$items.quantity" } } }
   ]);

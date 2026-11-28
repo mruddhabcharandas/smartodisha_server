@@ -1,6 +1,8 @@
 import Store from "../models/Store.js";
 import mongoose from "mongoose";
 import * as delhivery from "../services/delhivery.service.js";
+import * as shadowfax from "../services/shadowfax.service.js";
+import { getSystemRoutingConfig } from "../services/gatewayConfig.service.js";
 
 // Helper to get store shipping config
 export const getStoreShippingConfig = async (storeId) => {
@@ -12,27 +14,61 @@ export const getStoreShippingConfig = async (storeId) => {
     pickupState: process.env.DELHIVERY_PICKUP_STATE || "State",
     pickupPhone: process.env.DELHIVERY_PICKUP_PHONE || "9876543210"
   };
-  
+
   if (storeId && mongoose.isValidObjectId(storeId)) {
     try {
-      const storeObj = await Store.findById(storeId).select("pickupAddress pickupName pickupPhone");
+      const storeObj = await Store.findById(storeId).select("pickupAddress pickupName pickupPhone name phone");
       if (storeObj?.pickupAddress?.pincode) config.origin = storeObj.pickupAddress.pincode;
-      if (storeObj?.pickupName) config.pickupName = storeObj.pickupName;
-      if (storeObj?.pickupAddress?.addressLine1) config.pickupAddress = storeObj.pickupAddress.addressLine1;
+      if (storeObj?.pickupName || storeObj?.name) config.pickupName = storeObj.pickupName || storeObj.name;
+      const addrLine = storeObj?.pickupAddress?.line1 || storeObj?.pickupAddress?.addressLine1;
+      if (addrLine) {
+        config.pickupAddress = `${addrLine} ${storeObj?.pickupAddress?.line2 || ""}`.trim();
+      }
       if (storeObj?.pickupAddress?.city) config.pickupCity = storeObj.pickupAddress.city;
       if (storeObj?.pickupAddress?.state) config.pickupState = storeObj.pickupAddress.state;
-      if (storeObj?.pickupPhone) config.pickupPhone = storeObj.pickupPhone;
+      if (storeObj?.pickupPhone || storeObj?.phone) config.pickupPhone = storeObj.pickupPhone || storeObj.phone;
     } catch {}
   }
-  
+
   return config;
 };
 
 // Calculate volumetric weight from dimensions (in cm)
 export const calculateVolumetricWeight = (lengthCm, widthCm, heightCm, quantity = 1) => {
   if (!lengthCm || !widthCm || !heightCm) return 0;
-  // Volumetric weight formula: (length * width * height) / 5000 for kg, multiplied by quantity
   return (lengthCm * widthCm * heightCm) / 5000 * quantity;
+};
+
+// Check pincode serviceability across enabled delivery channels in admin priority order
+export const checkChannelServiceability = async (pincode) => {
+  const cfg = await getSystemRoutingConfig();
+  for (const channel of cfg.deliverySequence) {
+    try {
+      const svc = channel === "SHADOWFAX"
+        ? await shadowfax.checkServiceability(pincode)
+        : await delhivery.checkServiceability(pincode);
+
+      if (svc?.delivery_available) {
+        return {
+          ...svc,
+          provider: channel,
+          selected_courier: channel === "SHADOWFAX" ? "Shadowfax" : "Delhivery"
+        };
+      }
+    } catch (err) {
+      console.warn(`[Shipping] ${channel} serviceability error:`, err.message);
+    }
+  }
+
+  const primary = cfg.deliverySequence[0] || "DELHIVERY";
+  return {
+    pincode,
+    delivery_available: false,
+    cod_available: false,
+    eta: 3,
+    provider: primary,
+    selected_courier: primary === "SHADOWFAX" ? "Shadowfax" : "Delhivery"
+  };
 };
 
 // Main shared shipping calculation function
@@ -41,7 +77,7 @@ export const calculateShippingCost = async ({
   dest,
   totalWeightGrams,
   orderAmount,
-  paymentMethod, // "CASHFREE" or "COD"
+  paymentMethod, // "CASHFREE" | "RAZORPAY" | "COD"
   products, // array of products with dimensions
   freeDeliveryAbove
 }) => {
@@ -60,11 +96,44 @@ export const calculateShippingCost = async ({
     }, 0);
   }
 
-  // Use whichever is larger: actual weight or volumetric weight
   const weightKg = Math.max(actualWeightKg, volumetricWeightKg, 0.05);
   const pm = paymentMethod === "COD" ? "cod" : "prepaid";
 
-  return await delhivery.calculateShippingCost({
+  const cfg = await getSystemRoutingConfig();
+  const primaryChannel = cfg.deliverySequence[0] || "DELHIVERY";
+
+  for (const channel of cfg.deliverySequence) {
+    try {
+      const res = channel === "SHADOWFAX"
+        ? await shadowfax.calculateShippingCost({
+            origin,
+            destination: dest,
+            weight: weightKg,
+            orderAmount,
+            paymentMethod: pm,
+            freeDeliveryAbove
+          })
+        : await delhivery.calculateShippingCost({
+            origin,
+            destination: dest,
+            weight: weightKg,
+            orderAmount,
+            paymentMethod: pm,
+            freeDeliveryAbove
+          });
+
+      if (res) {
+        return {
+          ...res,
+          provider: channel
+        };
+      }
+    } catch (err) {
+      console.warn(`[Shipping] ${channel} rate calc error:`, err.message);
+    }
+  }
+
+  return await (primaryChannel === "SHADOWFAX" ? shadowfax : delhivery).calculateShippingCost({
     origin,
     destination: dest,
     weight: weightKg,

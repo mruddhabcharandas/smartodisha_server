@@ -22,6 +22,7 @@ import { notifyAdmin } from "../lib/socket.js";
 import SellerTransaction from "../models/SellerTransaction.js";
 
 import { getStoreShippingConfig, calculateShippingCost } from "../lib/shipping.js";
+import { deductOrderStock, restoreOrderStock } from "../lib/inventory.js";
 
 const router = express.Router();
 
@@ -36,11 +37,37 @@ export const creditSellerWalletForOrder = async (orderId) => {
       return;
     }
 
-    // Check if already credited
-    const existingTx = await SellerTransaction.findOne({ order: orderId, type: "EARNING" });
+    // Check if already credited or split-settled
+    const existingTx = await SellerTransaction.findOne({
+      order: orderId,
+      type: { $in: ["EARNING", "SPLIT_SETTLEMENT"] }
+    });
     if (existingTx) {
-      console.log(`Order ${orderId} already credited to seller wallet.`);
+      console.log(`Order ${orderId} already recorded in seller transactions.`);
       return;
+    }
+
+    // If paid online via Easy Split / Razorpay Route, record SPLIT_SETTLEMENT instead of walletPending
+    if (order.splitDetails?.enabled && order.splitDetails?.sellerAmount > 0 && order.paymentMethod !== "COD") {
+      const splitAmt = Number(order.splitDetails.sellerAmount.toFixed(2));
+      const storeId = order.store?.toString();
+      if (storeId && splitAmt > 0) {
+        await Store.findByIdAndUpdate(storeId, { $inc: { walletPaid: splitAmt } });
+        await SellerTransaction.create({
+          store: storeId,
+          type: "SPLIT_SETTLEMENT",
+          gateway: order.splitDetails.gateway || order.paymentGateway || "",
+          amount: splitAmt,
+          order: orderId,
+          referenceId: order.splitDetails.transferId || order.razorpayPaymentId || order.cashfreePaymentId || "",
+          note: `Auto Easy Split (${order.splitDetails.gateway || order.paymentGateway}) from Order #${order.orderNumber || orderId.toString().slice(-6).toUpperCase()}`
+        });
+        order.splitDetails.status = "SETTLED";
+        order.splitDetails.settledAt = new Date();
+        await order.save();
+        console.log(`Recorded Easy Split ₹${splitAmt} for store ${storeId} on order ${orderId}`);
+        return;
+      }
     }
 
     // Group earnings by store using base store price or storeRevenue
@@ -60,7 +87,7 @@ export const creditSellerWalletForOrder = async (orderId) => {
       }
     }
 
-    // Credit each store
+    // Credit each store's manual walletPending
     for (const storeId of Object.keys(storeEarnings)) {
       const amount = Number(storeEarnings[storeId].toFixed(2));
       if (amount <= 0) continue;
@@ -317,21 +344,38 @@ const tryCreateDelhiveryShipment = async (order) => {
   }
 };
 
-export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfreeSignature) => {
+export const confirmAndFinalizeOrder = async (order, paymentIdOrMeta, cashfreeSignature) => {
   const orderId = order?._id ? order._id.toString() : order.toString();
+
+  const meta =
+    paymentIdOrMeta && typeof paymentIdOrMeta === "object"
+      ? paymentIdOrMeta
+      : {
+          gateway: order?.paymentGateway || (order?.razorpayOrderId ? "RAZORPAY" : "CASHFREE"),
+          paymentId: paymentIdOrMeta || "",
+          signature: cashfreeSignature || ""
+        };
+
+  const setPatch = {
+    stockDeducted: true,
+    paymentStatus: order.paymentMethod === "COD" ? "PARTIAL_PAID" : "PAID",
+    status: "CONFIRMED"
+  };
+
+  if (meta.gateway === "RAZORPAY") {
+    setPatch.paymentGateway = "RAZORPAY";
+    if (meta.paymentId) setPatch.razorpayPaymentId = meta.paymentId;
+    if (meta.signature) setPatch.razorpaySignature = meta.signature;
+    if (meta.transferId) setPatch["splitDetails.transferId"] = meta.transferId;
+  } else {
+    if (meta.paymentId) setPatch.cashfreePaymentId = meta.paymentId;
+    if (meta.signature) setPatch.cashfreeSignature = meta.signature;
+  }
 
   // Atomic lock on stockDeducted to guarantee single execution across concurrent webhooks and redirects
   const lockedOrder = await Order.findOneAndUpdate(
     { _id: orderId, stockDeducted: { $ne: true } },
-    {
-      $set: {
-        stockDeducted: true,
-        paymentStatus: order.paymentMethod === "COD" ? "PARTIAL_PAID" : "PAID",
-        status: "CONFIRMED",
-        ...(cashfreePaymentId ? { cashfreePaymentId } : {}),
-        ...(cashfreeSignature ? { cashfreeSignature } : {})
-      }
-    },
+    { $set: setPatch },
     { new: true }
   );
 
@@ -342,57 +386,8 @@ export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfree
 
   console.log("=== confirmAndFinalizeOrder: Finalizing order atomically ===", lockedOrder._id.toString());
 
-  // Decrement Stock exactly ONCE
-  const uniqueIds = [...new Set((lockedOrder.items || []).map(x => x.product.toString()))];
-  const products = await Product.find({ _id: { $in: uniqueIds } });
-
-  for (const it of lockedOrder.items) {
-    const qty = Number(it.quantity || 0);
-    if (qty <= 0) continue;
-    const p = products.find(x => x._id.toString() === it.product.toString());
-    if (p) {
-      let updatedVariant = false;
-      if (it.variantSku) {
-        const res = await Product.updateOne(
-          { _id: it.product, "variants.sku": String(it.variantSku) },
-          { $inc: { "variants.$.stock": -qty } }
-        );
-        if (res.modifiedCount > 0) updatedVariant = true;
-      }
-      if (!updatedVariant) {
-        await Product.updateOne(
-          { _id: it.product },
-          { $inc: { stock: -qty } }
-        );
-      }
-
-      // Record Stock Transaction for inventory history & seller clarity
-      try {
-        await StockTxn.create({
-          product: it.product,
-          type: "ORDER",
-          quantity: -qty,
-          before: p.stock,
-          after: Math.max(0, p.stock - qty),
-          refType: "ORDER",
-          note: `Order #${lockedOrder.orderNumber || lockedOrder._id.toString().slice(-6).toUpperCase()}`,
-          variantSku: it.variantSku || ""
-        });
-      } catch (txnErr) {
-        console.error("Failed to record StockTxn:", txnErr);
-      }
-    }
-  }
-
-  // Update parent product stock summary from variant sums
-  for (const id of uniqueIds) {
-    const p = await Product.findById(id);
-    if (p && p.variants && p.variants.length > 0) {
-      const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
-      p.stock = Math.max(0, sum);
-      await p.save();
-    }
-  }
+  // Decrement Stock exactly ONCE & log proper deduction StockTxn
+  await deductOrderStock(lockedOrder, { force: true });
 
   // Update Coupon count if applied
   if (lockedOrder.couponCode) {
@@ -409,6 +404,23 @@ export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfree
 
   // Keep reference for downstream helpers
   order = lockedOrder;
+
+  // If Razorpay Route order has transfers and we don't yet have transferId, fetch it best-effort
+  if (order.paymentGateway === "RAZORPAY" && order.splitDetails?.enabled && !order.splitDetails?.transferId && order.razorpayPaymentId) {
+    try {
+      const { getRazorpayInstance } = await import("../lib/razorpay.js");
+      const rzp = getRazorpayInstance();
+      const transfersRes = await rzp.payments.fetchTransfer(order.razorpayPaymentId).catch(() => null);
+      const firstTransfer = transfersRes?.items?.[0];
+      if (firstTransfer?.id) {
+        order.splitDetails.transferId = firstTransfer.id;
+        if (firstTransfer.on_hold === false) {
+          order.splitDetails.status = "SETTLED";
+          order.splitDetails.settledAt = new Date();
+        }
+      }
+    } catch {}
+  }
 
   // Create Bill
   try {
@@ -429,13 +441,11 @@ export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfree
   // Send Luxury Emails
   try {
     const adminEmail = process.env.ADMIN_EMAIL || process.env.COMPANY_EMAIL;
-    
-    // 1. Notify Customer with full order confirmation & tracking
+
     sendCustomerOrderConfirmationEmail(order).catch(err => {
       console.warn("Failed to send customer order confirmation email:", err?.message || err);
     });
 
-    // 2. Notify Seller (Store) with new order packing checklist & earnings
     if (order.store) {
       Store.findById(order.store).then(storeObj => {
         if (storeObj && storeObj.email) {
@@ -446,7 +456,6 @@ export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfree
       }).catch(e => console.warn("Failed to fetch store for email alert:", e));
     }
 
-    // 3. Notify Admin
     if (adminEmail) {
       const adminHtml = renderMail({
         heading: "New System Order",
@@ -463,19 +472,18 @@ export const confirmAndFinalizeOrder = async (order, cashfreePaymentId, cashfree
       });
       sendEmail({ to: adminEmail, subject: `System Order Alert - #${order.orderNumber}`, html: adminHtml }).catch(() => {});
     }
-
   } catch (err) {
     console.error("Email notifications failed on finalize:", err);
   }
 
-  // Delhivery auto creation
+  // Auto-create shipment using Admin-configured courier priority (Shadowfax / Delhivery)
   try {
-    await tryCreateDelhiveryShipment(order);
+    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
+    await createShipmentForOrder(order, { actorRole: "system" });
   } catch (err) {
-    console.error("Delhivery shipment auto-create failed on finalize:", err);
+    console.error("Courier shipment auto-create failed on finalize:", err.message || err);
   }
 
-  // Save the finalized order
   await order.save();
   return order;
 };
@@ -633,13 +641,15 @@ router.post("/", auth, requireRole("customer"), async (req, res) => {
   });
 });
 
-// Prepare Payment - new flow
+// Prepare Payment - unified multi-gateway + Easy Split flow
 router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) => {
   const { items, paymentMethod, couponCode, deliveryAddress } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: "no_items" });
-  if (!["CASHFREE", "COD"].includes(paymentMethod)) return res.status(400).json({ error: "invalid_payment_method" });
+  if (!["CASHFREE", "RAZORPAY", "ONLINE", "COD"].includes(paymentMethod)) {
+    return res.status(400).json({ error: "invalid_payment_method" });
+  }
   try {
-    const cust = await Customer.findById(req.user.id).select("name phone email savedAddresses");
+    const cust = await Customer.findById(req.user.id).select("name phone email savedAddresses kyc address");
     if (!cust) return res.status(404).json({ error: "customer_not_found" });
 
     let phoneVal = cust.phone;
@@ -648,24 +658,17 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       phoneVal = defaultAddr.phone;
     }
     let cleanPhone = String(phoneVal || "").replace(/\D/g, "");
-    if (cleanPhone.length > 10) {
-      cleanPhone = cleanPhone.slice(-10);
-    }
-    if (cleanPhone.length !== 10) {
-      cleanPhone = String(cust.phone || "").replace(/\D/g, "").slice(-10);
-    }
-    if (cleanPhone.length !== 10) {
-      cleanPhone = "9999999999";
-    }
+    if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10);
+    if (cleanPhone.length !== 10) cleanPhone = String(cust.phone || "").replace(/\D/g, "").slice(-10);
+    if (cleanPhone.length !== 10) cleanPhone = "9999999999";
 
     const emailVal = cust.email || "customer@example.com";
     const nameVal = (defaultAddr && defaultAddr.fullName) || cust.name || "Customer";
 
     const uniqueIds = [...new Set(items.map((x) => x.productId))];
-    const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate('store');
+    const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate("store");
     if (products.length !== uniqueIds.length) return res.status(400).json({ error: "product_not_found" });
 
-    // Apply store percentage markup to product prices (only price, not MRP!)
     for (const p of products) {
       const storePercentage = p.store?.storePercentage || 0;
       p.price = Number((p.price * (1 + storePercentage / 100)).toFixed(2));
@@ -682,27 +685,18 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
 
     const { discount: coupDiscount, finalAmount: payableProductTotal } = await validateAndApplyCoupon(couponCode, totals.total);
 
-    // Calculate shipping cost - USING SHARED FUNCTION!
     let shippingCost = 0;
     let codCharge = 0;
     let totalWeightGrams = 0;
     try {
-      // Calculate total weight for shipping
       for (const it of items) {
         const p = products.find(x => x._id.toString() === it.productId.toString());
-        if (p && p.weight) {
-          totalWeightGrams += (p.weight * it.quantity);
-        } else {
-          totalWeightGrams += 500 * it.quantity; // default 500g per item
-        }
+        totalWeightGrams += (p?.weight ? p.weight : 500) * it.quantity;
       }
-      
+
       const storeId = products[0]?.store?._id || products[0]?.store;
-      const { origin, srEmail, srPassword } = await getStoreShippingConfig(storeId);
-      
-      const dest = deliveryAddress?.pincode || (cust.savedAddresses || []).find(a => a.isDefault)?.pincode || cust.kyc?.pincode;
-      const orderAmount = payableProductTotal; // Use final product total after coupon
-      
+      const { origin } = await getStoreShippingConfig(storeId);
+      const dest = deliveryAddress?.pincode || defaultAddr?.pincode || cust.kyc?.pincode;
       const settings = await SystemSetting.findOne();
       const freeDeliveryAbove = settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999);
 
@@ -710,20 +704,18 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
         origin,
         dest,
         totalWeightGrams,
-        orderAmount,
+        orderAmount: payableProductTotal,
         paymentMethod,
-        srEmail,
-        srPassword,
         freeDeliveryAbove
       });
-      
+
       shippingCost = shippingInfo.deliveryCharge;
       codCharge = shippingInfo.codCharge;
     } catch (e) {
       console.error("Shipping calculation failed, using default:", e.message);
       const settings = await SystemSetting.findOne();
       const freeDeliveryAbove = settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999);
-      const isPrepaidFree = totals.total >= freeDeliveryAbove && paymentMethod === 'CASHFREE';
+      const isPrepaidFree = totals.total >= freeDeliveryAbove && paymentMethod !== "COD";
       shippingCost = isPrepaidFree ? 0 : 85;
       if (paymentMethod === "COD") {
         codCharge = Math.min(Math.max(Math.round(totals.total * 0.05), 40), 100);
@@ -732,25 +724,11 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
 
     const totalPayable = Number((payableProductTotal + shippingCost + codCharge).toFixed(2));
 
-    console.log("=== PREPARE PAYMENT LOGS ===");
-    console.log("Totals.total (Pre-coupon):", totals.total);
-    console.log("Coupon Discount:", coupDiscount);
-    console.log("Payable Product Total (After coupon):", payableProductTotal);
-    console.log("Shipping Cost:", shippingCost);
-    console.log("COD Charge:", codCharge);
-    console.log("Total Payable:", totalPayable);
-    console.log("============================");
-
-    const appId = process.env.CASHFREE_APP_ID || "";
-    const isSandbox = appId.toUpperCase().startsWith("TEST");
-    const cashfreeMode = isSandbox ? "sandbox" : "production";
-
-    // Setup order items for draft creation
     const orderItems = totals.items.map((it) => {
       const p = products.find(x => x._id.toString() === it.product.toString());
       const v = it.variantSku ? (p?.variants || []).find(v => v.sku === String(it.variantSku)) : null;
       const storePercentage = p?.store?.storePercentage || 0;
-      const basePrice = v 
+      const basePrice = v
         ? (v.originalStorePrice ?? (storePercentage > 0 ? Number((v.price / (1 + storePercentage / 100)).toFixed(2)) : v.price))
         : (p?.originalStorePrice ?? (storePercentage > 0 ? Number((p.price / (1 + storePercentage / 100)).toFixed(2)) : p?.price ?? 0));
       return {
@@ -786,213 +764,172 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       const p = products.find(x => x._id.toString() === it.productId.toString());
       const v = it.variantSku ? (p?.variants || []).find(v => v.sku === String(it.variantSku)) : null;
       const storePercentage = p?.store?.storePercentage || 0;
-      const basePrice = v 
+      const basePrice = v
         ? (v.originalStorePrice ?? (storePercentage > 0 ? Number((v.price / (1 + storePercentage / 100)).toFixed(2)) : v.price))
         : (p?.originalStorePrice ?? (storePercentage > 0 ? Number((p.price / (1 + storePercentage / 100)).toFixed(2)) : p?.price ?? 0));
       baseTotal += basePrice * it.quantity;
     }
     const store = products[0]?.store;
-    const adminCutPercent = store?.adminCutPercentage || 5;
-    const storeRevenue = baseTotal * (1 - adminCutPercent / 100);
-    const adminRevenue = totalPayable - storeRevenue;
+    const adminCutPercent = store?.adminCutPercentage ?? 5;
+    const storeRevenue = Number((baseTotal * (1 - adminCutPercent / 100)).toFixed(2));
+    const adminRevenue = Number((totalPayable - storeRevenue).toFixed(2));
 
-    if (paymentMethod === "COD") {
-      // COD requires 15% advance on total amount (forced to Math.ceil!)
-      const advanceAmount = Math.ceil(totalPayable * 0.15);
-      const codDueAmount = totalPayable - advanceAmount; // Remaining on delivery
-      
-      if (!process.env.CASHFREE_APP_ID || !process.env.CASHFREE_SECRET_KEY) {
-        return res.status(500).json({ error: "cashfree_not_configured" });
-      }
-      
-      const { data } = await cashfree.post("/pg/orders", {
-        order_id: `cod_prepay_${Date.now()}`,
-        order_amount: advanceAmount,
-        order_currency: "INR",
-        customer_details: {
-          customer_id: `customer_${cust._id.toString()}`,
-          customer_name: nameVal,
-          customer_email: emailVal,
-          customer_phone: cleanPhone
-        }
-      });
+    const isCod = paymentMethod === "COD";
+    const payableNow = isCod ? Math.ceil(totalPayable * 0.15) : totalPayable;
+    const codDueAmount = isCod ? totalPayable - payableNow : 0;
 
-      // Create draft Order
-      await Order.create({
-        customer: { name: nameVal, phone: cleanPhone, email: emailVal || "" },
-        shippingAddress,
-        items: orderItems,
-        totalEstimate: totalPayable,
-        productTotal: payableProductTotal,
-        shippingCost: shippingCost || 0,
-        codCharge: codCharge || 0,
-        couponCode: couponCode?.toUpperCase() || "",
-        couponDiscount: coupDiscount,
-        status: "PENDING_PAYMENT",
-        paymentMethod: "COD",
-        paymentStatus: "PENDING",
-        cashfreeOrderId: data.order_id,
-        codDueAmount: codDueAmount,
-        notes: "",
-        store: store?._id || null,
-        storeRevenue: Number(storeRevenue.toFixed(2)),
-        adminRevenue: Number(adminRevenue.toFixed(2))
-      });
-      
-      return res.json({
-        cashfreeOrderId: data.order_id,
-        paymentSessionId: data.payment_session_id,
-        amount: advanceAmount,
-        totalAmount: totalPayable,
-        productTotal: payableProductTotal,
-        shippingCost,
-        codCharge,
-        codDueAmount,
-        paymentMethod: "COD",
-        cashfreeMode
-      });
-    } else {
-      if (!process.env.CASHFREE_APP_ID || !process.env.CASHFREE_SECRET_KEY) {
-        return res.status(500).json({ error: "cashfree_not_configured" });
-      }
-      
-      const { data } = await cashfree.post("/pg/orders", {
-        order_id: `prepay_${Date.now()}`,
-        order_amount: totalPayable,
-        order_currency: "INR",
-        customer_details: {
-          customer_id: `customer_${cust._id.toString()}`,
-          customer_name: nameVal,
-          customer_email: emailVal,
-          customer_phone: cleanPhone
-        }
-      });
+    const { initiatePaymentOrder } = await import("../services/paymentGateway.service.js");
+    const gwResult = await initiatePaymentOrder({
+      amount: payableNow,
+      orderReceipt: `${isCod ? "cod" : "ord"}_${Date.now()}`,
+      customer: {
+        customerId: `customer_${cust._id.toString()}`,
+        name: nameVal,
+        email: emailVal,
+        phone: cleanPhone
+      },
+      store,
+      storeRevenue,
+      adminRevenue,
+      paymentMethod: isCod ? "COD" : "ONLINE"
+    });
 
-      // Create draft Order
-      await Order.create({
-        customer: { name: nameVal, phone: cleanPhone, email: emailVal || "" },
-        shippingAddress,
-        items: orderItems,
-        totalEstimate: totalPayable,
-        productTotal: payableProductTotal,
-        shippingCost: shippingCost || 0,
-        codCharge: 0,
-        couponCode: couponCode?.toUpperCase() || "",
-        couponDiscount: coupDiscount,
-        status: "PENDING_PAYMENT",
-        paymentMethod: "CASHFREE",
-        paymentStatus: "PENDING",
-        cashfreeOrderId: data.order_id,
-        codDueAmount: 0,
-        notes: "",
-        store: store?._id || null,
-        storeRevenue: Number(storeRevenue.toFixed(2)),
-        adminRevenue: Number(adminRevenue.toFixed(2))
-      });
-      
-      return res.json({
-        cashfreeOrderId: data.order_id,
-        paymentSessionId: data.payment_session_id,
-        amount: totalPayable,
-        totalAmount: totalPayable,
-        productTotal: payableProductTotal,
-        shippingCost,
-        codCharge: 0,
-        codDueAmount: 0,
-        paymentMethod: "CASHFREE",
-        cashfreeMode
-      });
-    }
+    await Order.create({
+      customer: { name: nameVal, phone: cleanPhone, email: emailVal || "" },
+      shippingAddress,
+      items: orderItems,
+      totalEstimate: totalPayable,
+      productTotal: payableProductTotal,
+      shippingCost: shippingCost || 0,
+      codCharge: isCod ? (codCharge || 0) : 0,
+      couponCode: couponCode?.toUpperCase() || "",
+      couponDiscount: coupDiscount,
+      status: "PENDING_PAYMENT",
+      paymentMethod: isCod ? "COD" : gwResult.gateway,
+      paymentGateway: gwResult.gateway,
+      paymentStatus: "PENDING",
+      cashfreeOrderId: gwResult.cashfreeOrderId || "",
+      razorpayOrderId: gwResult.razorpayOrderId || "",
+      splitDetails: gwResult.splitDetails || { enabled: false, status: "NONE" },
+      codDueAmount,
+      notes: "",
+      store: store?._id || null,
+      storeRevenue,
+      adminRevenue
+    });
+
+    return res.json({
+      gateway: gwResult.gateway,
+      gatewayOrderId: gwResult.gatewayOrderId,
+      cashfreeOrderId: gwResult.cashfreeOrderId || null,
+      paymentSessionId: gwResult.paymentSessionId || null,
+      cashfreeMode: gwResult.cashfreeMode || null,
+      razorpayOrderId: gwResult.razorpayOrderId || null,
+      razorpayKeyId: gwResult.razorpayKeyId || null,
+      amountInPaise: gwResult.amountInPaise || null,
+      currency: gwResult.currency || "INR",
+      amount: payableNow,
+      totalAmount: totalPayable,
+      productTotal: payableProductTotal,
+      shippingCost,
+      codCharge: isCod ? codCharge : 0,
+      codDueAmount,
+      paymentMethod: isCod ? "COD" : gwResult.gateway,
+      customerPrefill: { name: nameVal, email: emailVal, contact: cleanPhone }
+    });
   } catch (e) {
     console.error("Prepare payment failed:", e.response?.data || e.message || e);
-    return res.status(500).json({ error: "payment_initiation_failed" });
+    return res.status(500).json({ error: e.message || "payment_initiation_failed" });
   }
 });
 
-// Create Order after payment verification (new flow)
+// Create Order after payment verification (supports both Cashfree & Razorpay)
 router.post("/create-after-verify", auth, requireRole("customer"), async (req, res) => {
-  console.log('=== create-after-verify API called ===');
-  console.log('Request body:', JSON.stringify(req.body, null, 2));
-  
-  const { cashfreeOrderId, cashfreePaymentId, cashfreeSignature, items, paymentMethod, notes, couponCode, deliveryAddress, totalAmount, codDueAmount, productTotal, shippingCost, codCharge } = req.body || {};
-  if (!["CASHFREE", "COD"].includes(paymentMethod)) return res.status(400).json({ error: "invalid_payment_method" });
+  console.log("=== create-after-verify API called ===");
+
+  const {
+    gateway,
+    cashfreeOrderId,
+    cashfreePaymentId,
+    cashfreeSignature,
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+    items,
+    paymentMethod,
+    notes,
+    couponCode,
+    deliveryAddress,
+    totalAmount,
+    codDueAmount,
+    productTotal,
+    shippingCost,
+    codCharge
+  } = req.body || {};
+
+  if (!["CASHFREE", "RAZORPAY", "ONLINE", "COD"].includes(paymentMethod)) {
+    return res.status(400).json({ error: "invalid_payment_method" });
+  }
 
   try {
-    // 1. Prevent duplicate order & retrieve existing draft order
-    let existingOrder = await Order.findOne({ cashfreeOrderId });
+    const resolvedGateway = gateway || (razorpayOrderId ? "RAZORPAY" : "CASHFREE");
+    const lookupFilter = resolvedGateway === "RAZORPAY" ? { razorpayOrderId } : { cashfreeOrderId };
+
+    let existingOrder = (razorpayOrderId || cashfreeOrderId) ? await Order.findOne(lookupFilter) : null;
     if (existingOrder && existingOrder.paymentStatus === "PAID") {
-      console.log('Order already paid and finalized:', existingOrder._id.toString());
       return res.json({ success: true, orderId: existingOrder._id, orderNumber: existingOrder.orderNumber });
     }
 
-    // 2. Query Cashfree to verify that the order has indeed been paid
-    if (!process.env.CASHFREE_APP_ID || !process.env.CASHFREE_SECRET_KEY) {
-      return res.status(500).json({ error: "cashfree_not_configured" });
-    }
+    const { verifyPaymentForOrder } = await import("../services/paymentGateway.service.js");
+    const verifyRes = await verifyPaymentForOrder({
+      gateway: resolvedGateway,
+      cashfreeOrderId,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature
+    });
 
-    let cfOrderPaid = false;
-    try {
-      const { data: cfOrder } = await cashfree.get(`/pg/orders/${cashfreeOrderId}`);
-      console.log('Cashfree order status:', cfOrder.order_status);
-      if (cfOrder.order_status === "PAID") {
-        cfOrderPaid = true;
-      }
-    } catch (err) {
-      console.error("Failed to fetch order status from Cashfree:", err.response?.data || err.message);
-    }
-
-    if (!cfOrderPaid) {
+    if (!verifyRes.paid) {
       return res.status(400).json({ error: "payment_not_verified" });
     }
 
-    // 3. Fallback: Create draft order if it doesn't exist (e.g. if prepare-payment failed to save it)
     if (!existingOrder) {
-      console.log("Draft order not found, creating fallback draft order...");
       const cust = await Customer.findById(req.user.id).select("name phone email kyc address");
       if (!cust) return res.status(404).json({ error: "customer_not_found" });
-
       if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: "no_items" });
 
       const uniqueIds = [...new Set(items.map((x) => x.productId))];
-      const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate('store');
+      const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate("store");
       if (products.length !== uniqueIds.length) return res.status(400).json({ error: "product_not_found" });
-      
+
       const store = products[0]?.store;
-      
-      // Calculate revenues
       let baseTotal = 0;
       for (const it of items) {
         const p = products.find(x => x._id.toString() === it.productId);
         const v = it.variantSku ? (p?.variants || []).find(v => v.sku === String(it.variantSku)) : null;
         const storePercentage = p?.store?.storePercentage || 0;
-        const basePrice = v 
+        const basePrice = v
           ? (v.originalStorePrice ?? (storePercentage > 0 ? Number((v.price / (1 + storePercentage / 100)).toFixed(2)) : v.price))
           : (p?.originalStorePrice ?? (storePercentage > 0 ? Number((p.price / (1 + storePercentage / 100)).toFixed(2)) : p?.price ?? 0));
         baseTotal += basePrice * it.quantity;
       }
-      const adminCutPercent = store?.adminCutPercentage || 5;
+      const adminCutPercent = store?.adminCutPercentage ?? 5;
       const storeRevenue = baseTotal * (1 - adminCutPercent / 100);
 
-      // Apply store percentage markup to product prices inside the products array before totals and stock validation
       for (const p of products) {
         const storePercentage = p.store?.storePercentage || 0;
         p.price = Number((p.price * (1 + storePercentage / 100)).toFixed(2));
-        if (p.mrp != null) {
-          p.mrp = Number((p.mrp * (1 + storePercentage / 100)).toFixed(2));
-        }
+        if (p.mrp != null) p.mrp = Number((p.mrp * (1 + storePercentage / 100)).toFixed(2));
         if (p.variants && p.variants.length > 0) {
           for (const v of p.variants) {
             v.price = Number((v.price * (1 + storePercentage / 100)).toFixed(2));
-            if (v.mrp != null) {
-              v.mrp = Number((v.mrp * (1 + storePercentage / 100)).toFixed(2));
-            }
+            if (v.mrp != null) v.mrp = Number((v.mrp * (1 + storePercentage / 100)).toFixed(2));
           }
         }
       }
 
       const totals = computeTotals(products, items);
       const { discount: coupDiscount, finalAmount: payableProductTotal } = await validateAndApplyCoupon(couponCode, totals.total);
-      
       const finalTotal = totalAmount || payableProductTotal + (shippingCost || 0) + (codCharge || 0);
       const adminRevenue = finalTotal - storeRevenue;
 
@@ -1000,7 +937,7 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         const p = products.find(x => x._id.toString() === it.product.toString());
         const v = it.variantSku ? (p?.variants || []).find(v => v.sku === String(it.variantSku)) : null;
         const storePercentage = p?.store?.storePercentage || 0;
-        const basePrice = v 
+        const basePrice = v
           ? (v.originalStorePrice ?? (storePercentage > 0 ? Number((v.price / (1 + storePercentage / 100)).toFixed(2)) : v.price))
           : (p?.originalStorePrice ?? (storePercentage > 0 ? Number((p.price / (1 + storePercentage / 100)).toFixed(2)) : p?.price ?? 0));
         return {
@@ -1042,9 +979,11 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         couponCode: couponCode?.toUpperCase() || "",
         couponDiscount: coupDiscount,
         status: "PENDING_PAYMENT",
-        paymentMethod,
+        paymentMethod: paymentMethod === "COD" ? "COD" : resolvedGateway,
+        paymentGateway: resolvedGateway,
         paymentStatus: "PENDING",
-        cashfreeOrderId,
+        cashfreeOrderId: cashfreeOrderId || "",
+        razorpayOrderId: razorpayOrderId || "",
         codDueAmount: paymentMethod === "COD" ? (codDueAmount || Math.round(finalTotal * 0.85)) : 0,
         notes: notes || "",
         store: store?._id || null,
@@ -1053,8 +992,11 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
       });
     }
 
-    // 4. Finalize order
-    const finalized = await confirmAndFinalizeOrder(existingOrder, cashfreePaymentId, cashfreeSignature);
+    const finalized = await confirmAndFinalizeOrder(existingOrder, {
+      gateway: resolvedGateway,
+      paymentId: resolvedGateway === "RAZORPAY" ? (verifyRes.paymentId || razorpayPaymentId) : cashfreePaymentId,
+      signature: resolvedGateway === "RAZORPAY" ? (verifyRes.signature || razorpaySignature) : cashfreeSignature
+    });
 
     return res.json({
       success: true,
@@ -1157,29 +1099,35 @@ router.post("/verify-payment", async (req, res) => {
   }
 });
 
-// Sync Pending Payment - handles when customer pays on Cashfree and navigates back
+// Sync Pending Payment - handles when customer pays on Cashfree or Razorpay and navigates back
 router.post("/sync-pending", auth, requireRole("customer"), async (req, res) => {
-  const { cashfreeOrderId } = req.body || {};
-  if (!cashfreeOrderId) return res.status(400).json({ error: "missing_order_id" });
+  const { cashfreeOrderId, razorpayOrderId, gateway } = req.body || {};
+  if (!cashfreeOrderId && !razorpayOrderId) return res.status(400).json({ error: "missing_order_id" });
 
   try {
-    const order = await Order.findOne({ cashfreeOrderId });
+    const order = await Order.findOne(
+      razorpayOrderId ? { razorpayOrderId } : { cashfreeOrderId }
+    );
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    if (order.paymentStatus === "PAID" && order.status === "CONFIRMED") {
+    if (["PAID", "PARTIAL_PAID", "PARTIALLY_PAID"].includes(order.paymentStatus) && order.status === "CONFIRMED") {
       return res.json({ paid: true, orderId: order._id, orderNumber: order.orderNumber });
     }
 
-    // Query Cashfree API directly with server credentials
-    try {
-      const { data: cfOrder } = await cashfree.get(`/pg/orders/${cashfreeOrderId}`);
-      if (cfOrder && (cfOrder.order_status === "PAID" || cfOrder.order_status === "SUCCESS")) {
-        console.log(`[sync-pending] Order ${cashfreeOrderId} confirmed PAID by Cashfree API. Finalizing...`);
-        const finalized = await confirmAndFinalizeOrder(order);
-        return res.json({ paid: true, orderId: finalized._id, orderNumber: finalized.orderNumber });
-      }
-    } catch (cfErr) {
-      console.warn("[sync-pending] Cashfree API check note:", cfErr.response?.data?.message || cfErr.message);
+    const { verifyPaymentForOrder } = await import("../services/paymentGateway.service.js");
+    const verifyRes = await verifyPaymentForOrder({
+      gateway: gateway || order.paymentGateway || (order.razorpayOrderId ? "RAZORPAY" : "CASHFREE"),
+      cashfreeOrderId: order.cashfreeOrderId || cashfreeOrderId,
+      razorpayOrderId: order.razorpayOrderId || razorpayOrderId
+    });
+
+    if (verifyRes.paid) {
+      const finalized = await confirmAndFinalizeOrder(order, {
+        gateway: verifyRes.gateway,
+        paymentId: verifyRes.paymentId || "",
+        signature: verifyRes.signature || ""
+      });
+      return res.json({ paid: true, orderId: finalized._id, orderNumber: finalized.orderNumber });
     }
 
     return res.json({ paid: false, status: order.status });
@@ -1194,7 +1142,7 @@ router.get("/my-orders", async (req, res) => {
   if (!phone) return res.status(400).json({ error: "missing_phone" });
   const cleanPhone = String(phone).replace(/\D/g, "").slice(-10);
 
-  // Auto-reconcile recent PENDING_PAYMENT orders for this phone with Cashfree
+  // Auto-reconcile recent PENDING_PAYMENT orders for this phone (Cashfree & Razorpay)
   try {
     const pending = await Order.find({
       $or: [
@@ -1202,16 +1150,31 @@ router.get("/my-orders", async (req, res) => {
         { "customer.phone": cleanPhone }
       ],
       status: "PENDING_PAYMENT",
-      cashfreeOrderId: { $exists: true, $ne: "" },
+      $and: [
+        {
+          $or: [
+            { cashfreeOrderId: { $exists: true, $ne: "" } },
+            { razorpayOrderId: { $exists: true, $ne: "" } }
+          ]
+        }
+      ],
       createdAt: { $gte: new Date(Date.now() - 48 * 60 * 60 * 1000) }
     }).limit(5);
 
+    const { verifyPaymentForOrder } = await import("../services/paymentGateway.service.js");
     for (const po of pending) {
       try {
-        const { data: cfOrder } = await cashfree.get(`/pg/orders/${po.cashfreeOrderId}`);
-        if (cfOrder && (cfOrder.order_status === "PAID" || cfOrder.order_status === "SUCCESS")) {
-          console.log(`[Auto-Reconcile] Detected PAID order on /my-orders for ${po.cashfreeOrderId}`);
-          await confirmAndFinalizeOrder(po);
+        const resVerify = await verifyPaymentForOrder({
+          gateway: po.paymentGateway || (po.razorpayOrderId ? "RAZORPAY" : "CASHFREE"),
+          cashfreeOrderId: po.cashfreeOrderId,
+          razorpayOrderId: po.razorpayOrderId
+        });
+        if (resVerify.paid) {
+          await confirmAndFinalizeOrder(po, {
+            gateway: resVerify.gateway,
+            paymentId: resVerify.paymentId || "",
+            signature: resVerify.signature || ""
+          });
         }
       } catch (_) {}
     }
@@ -1259,21 +1222,36 @@ router.get("/my", auth, requireRole("customer"), async (req, res) => {
       orClauses.push({ "customer.email": email });
     }
 
-    // Auto-reconcile recent PENDING_PAYMENT orders for this customer with Cashfree
+    // Auto-reconcile recent PENDING_PAYMENT orders for this customer (Cashfree & Razorpay)
     try {
       const pending = await Order.find({
-        $or: orClauses,
+        $and: [
+          { $or: orClauses },
+          {
+            $or: [
+              { cashfreeOrderId: { $exists: true, $ne: "" } },
+              { razorpayOrderId: { $exists: true, $ne: "" } }
+            ]
+          }
+        ],
         status: "PENDING_PAYMENT",
-        cashfreeOrderId: { $exists: true, $ne: "" },
         createdAt: { $gte: new Date(Date.now() - 48 * 60 * 60 * 1000) }
       }).limit(5);
 
+      const { verifyPaymentForOrder } = await import("../services/paymentGateway.service.js");
       for (const po of pending) {
         try {
-          const { data: cfOrder } = await cashfree.get(`/pg/orders/${po.cashfreeOrderId}`);
-          if (cfOrder && (cfOrder.order_status === "PAID" || cfOrder.order_status === "SUCCESS")) {
-            console.log(`[Auto-Reconcile] Detected PAID order on /my for ${po.cashfreeOrderId}`);
-            await confirmAndFinalizeOrder(po);
+          const resVerify = await verifyPaymentForOrder({
+            gateway: po.paymentGateway || (po.razorpayOrderId ? "RAZORPAY" : "CASHFREE"),
+            cashfreeOrderId: po.cashfreeOrderId,
+            razorpayOrderId: po.razorpayOrderId
+          });
+          if (resVerify.paid) {
+            await confirmAndFinalizeOrder(po, {
+              gateway: resVerify.gateway,
+              paymentId: resVerify.paymentId || "",
+              signature: resVerify.signature || ""
+            });
           }
         } catch (_) {}
       }
@@ -1320,82 +1298,40 @@ router.get("/:id", auth, requirePermission("orders"), async (req, res) => {
 router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) => {
   const { reason } = req.body || {};
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-  
+
   try {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "not_found" });
-    
-    // Check if order can be cancelled
+
     if (["CANCELLED", "RETURNED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "FULFILLED"].includes(order.status)) {
       return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
 
-    // Also check if we have a waybill or shipment created
-    if (order.shipping?.waybill || order.delhiveryOrderId || order.delhiveryAwbNumber || order.shiprocketOrderId || order.shiprocketAwbNumber) {
+    if (order.shipping?.waybill || order.delhiveryWaybill || order.shadowfaxAwb || order.delhiveryOrderId || order.delhiveryAwbNumber || order.shiprocketOrderId || order.shiprocketAwbNumber) {
       return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
-    
-    if (order.paymentStatus !== "PAID" || !["CASHFREE", "COD"].includes(order.paymentMethod)) {
+
+    if (!["PAID", "PARTIAL_PAID", "PARTIALLY_PAID"].includes(order.paymentStatus) || !["CASHFREE", "RAZORPAY", "COD"].includes(order.paymentMethod)) {
       return res.status(400).json({ error: "cannot_cancel_unpaid_order" });
     }
-    
-    // Calculate refund amount based on amount actually paid
+
     const amountPaid = order.paymentMethod === "COD" ? (order.totalEstimate - order.codDueAmount) : order.totalEstimate;
     const refundAmount = Math.max(0, Math.round((amountPaid * 0.95) * 100) / 100);
     const deductionAmount = amountPaid - refundAmount;
-    
-    // Restore stock if it was previously deducted
-    if (order.stockDeducted) {
-      for (const item of order.items) {
-        const qty = item.quantity;
-        let restoredVariant = false;
-        if (item.variantSku) {
-          const res = await Product.updateOne(
-            { _id: item.product, "variants.sku": item.variantSku },
-            { $inc: { "variants.$.stock": qty } }
-          );
-          if (res.modifiedCount > 0) restoredVariant = true;
-        }
-        if (!restoredVariant) {
-          await Product.updateOne(
-            { _id: item.product },
-            { $inc: { stock: qty } }
-          );
-        }
 
-        try {
-          await StockTxn.create({
-            product: item.product,
-            type: "RESTORE",
-            quantity: qty,
-            refType: "CANCEL",
-            note: `Order cancelled by admin #${order.orderNumber || order._id.toString().slice(-6).toUpperCase()}`,
-            variantSku: item.variantSku || ""
-          });
-        } catch (txnErr) {}
-      }
-      
-      // Update product stock summary
-      const productIds = order.items.map(i => i.product.toString());
-      for (const id of productIds) {
-        const p = await Product.findById(id);
-        if (p && p.variants && p.variants.length > 0) {
-          const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
-          p.stock = sum;
-          await p.save();
-        }
-      }
-      order.stockDeducted = false;
-    }
-    
-    // Update order status and refund details
+    await restoreOrderStock(order, {
+      reason: reason || "Cancelled by admin",
+      cancelledBy: "admin",
+      actorId: req.user?.id || "",
+      actorRole: req.user?.role || "admin"
+    });
+
     order.status = "CANCELLED";
     order.refundAmount = refundAmount;
     order.refundReason = reason || "Cancelled by admin";
     order.refundStatus = "PENDING";
     await order.save();
 
-    // Reverse seller wallet earnings if order was previously credited
     try {
       const earningTxs = await SellerTransaction.find({ order: order._id, type: "EARNING" });
       for (const tx of earningTxs) {
@@ -1414,27 +1350,22 @@ router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) =
     } catch (revErr) {
       console.error("Seller wallet reversal failed on order cancellation:", revErr);
     }
-    
-    // Create Cashfree refund
+
     try {
-      const refundPayload = {
-        refund_id: `refund_${order._id.toString()}_${Date.now()}`,
-        refund_amount: refundAmount,
-        refund_note: reason || "Order cancelled by admin",
-        refund_speed: "STANDARD" // or "INSTANT"
-      };
-      
-      const { data } = await cashfree.post(
-        `/pg/orders/${order.cashfreeOrderId}/refunds`,
-        refundPayload
-      );
-      
-      // Update order with refund details from Cashfree
-      order.refundId = data.refund_id;
-      order.refundStatus = "PENDING"; // Cashfree will send webhook
+      const { refundOrderPayment } = await import("../services/paymentGateway.service.js");
+      const refRes = await refundOrderPayment({
+        order,
+        refundAmount,
+        reason: reason || "Order cancelled by admin"
+      });
+
+      order.refundId = refRes.refundId;
+      order.refundStatus = refRes.status || "PENDING";
+      if (order.splitDetails?.enabled) {
+        order.splitDetails.status = "REVERSED";
+      }
       await order.save();
-      
-      // Log audit
+
       await AuditLog.create({
         actorId: req.user.id,
         actorRole: req.user.role,
@@ -1444,12 +1375,8 @@ router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) =
         note: `Order cancelled. Refund amount: ₹${refundAmount.toLocaleString()}, Deduction: ₹${deductionAmount.toLocaleString()}`
       });
 
-      // Send cancellation confirmation email to customer
-      sendCustomerOrderStatusUpdateEmail(order, "CANCELLED", { reason: reason || "Order cancelled by admin" }).catch(err => {
-        console.warn("Failed to send cancellation email:", err?.message || err);
-      });
+      sendCustomerOrderStatusUpdateEmail(order, "CANCELLED", { reason: reason || "Order cancelled by admin" }).catch(() => {});
 
-      // Send cancellation alert to seller
       if (order.store) {
         Store.findById(order.store).then(storeObj => {
           if (storeObj && storeObj.email) {
@@ -1457,7 +1384,7 @@ router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) =
           }
         }).catch(() => {});
       }
-      
+
       res.json({
         success: true,
         message: "Order cancelled and refund initiated",
@@ -1465,11 +1392,11 @@ router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) =
         refundAmount,
         deductionAmount
       });
-    } catch (cashfreeErr) {
-      console.error("Cashfree refund failed:", cashfreeErr.response?.data || cashfreeErr.message);
+    } catch (refundErr) {
+      console.error("Gateway refund failed:", refundErr.response?.data || refundErr.message);
       order.refundStatus = "FAILED";
       await order.save();
-      
+
       return res.status(500).json({
         error: "order_cancelled_but_refund_failed",
         message: "Order has been cancelled, but refund failed. Please initiate refund manually.",
@@ -1486,7 +1413,7 @@ router.post("/:id/cancel", auth, requirePermission("orders"), async (req, res) =
 router.post("/:id/cancel-customer", auth, requireRole("customer"), async (req, res) => {
   const { reason } = req.body || {};
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-  
+
   try {
     const cust = await Customer.findById(req.user.id).select("phone email savedAddresses");
     if (!cust) return res.status(404).json({ error: "customer_not_found" });
@@ -1494,7 +1421,6 @@ router.post("/:id/cancel-customer", auth, requireRole("customer"), async (req, r
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    // Ensure the order belongs to this customer
     const orderPhoneClean = String(order.customer.phone || "").replace(/\D/g, "").slice(-10);
     const orderPhoneRaw = String(order.customer.phone || "").trim();
     const orderEmail = String(order.customer.email || "").trim().toLowerCase();
@@ -1520,93 +1446,51 @@ router.post("/:id/cancel-customer", auth, requireRole("customer"), async (req, r
       return res.status(403).json({ error: "forbidden" });
     }
 
-    // Check if order can be cancelled
     if (["CANCELLED", "RETURNED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "FULFILLED"].includes(order.status)) {
       return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
 
-    if (order.shipping?.waybill || order.delhiveryOrderId || order.delhiveryAwbNumber || order.shiprocketOrderId || order.shiprocketAwbNumber) {
+    if (order.shipping?.waybill || order.delhiveryWaybill || order.shadowfaxAwb || order.delhiveryOrderId || order.delhiveryAwbNumber || order.shiprocketOrderId || order.shiprocketAwbNumber) {
       return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
 
-    // Restore stock if it was previously deducted
-    if (order.stockDeducted) {
-      for (const item of order.items) {
-        const qty = item.quantity;
-        let restoredVariant = false;
-        if (item.variantSku) {
-          const res = await Product.updateOne(
-            { _id: item.product, "variants.sku": item.variantSku },
-            { $inc: { "variants.$.stock": qty } }
-          );
-          if (res.modifiedCount > 0) restoredVariant = true;
-        }
-        if (!restoredVariant) {
-          await Product.updateOne(
-            { _id: item.product },
-            { $inc: { stock: qty } }
-          );
-        }
-
-        try {
-          await StockTxn.create({
-            product: item.product,
-            type: "RESTORE",
-            quantity: qty,
-            refType: "CANCEL",
-            note: `Order cancelled by customer #${order.orderNumber || order._id.toString().slice(-6).toUpperCase()}`,
-            variantSku: item.variantSku || ""
-          });
-        } catch (txnErr) {}
-      }
-      
-      // Update product stock summary
-      const productIds = order.items.map(i => i.product.toString());
-      for (const id of productIds) {
-        const p = await Product.findById(id);
-        if (p && p.variants && p.variants.length > 0) {
-          const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
-          p.stock = sum;
-          await p.save();
-        }
-      }
-      order.stockDeducted = false;
-    }
+    await restoreOrderStock(order, {
+      reason: reason || "Cancelled by customer",
+      cancelledBy: "customer",
+      actorId: req.user?.id || "",
+      actorRole: "customer"
+    });
 
     order.status = "CANCELLED";
-    
-    // If order was paid via Cashfree, initiate refund of paid amount
-    const amountPaid = order.paymentStatus === "PAID" && ["CASHFREE", "COD"].includes(order.paymentMethod)
+
+    const amountPaid = ["PAID", "PARTIAL_PAID", "PARTIALLY_PAID"].includes(order.paymentStatus) && ["CASHFREE", "RAZORPAY", "COD"].includes(order.paymentMethod)
       ? (order.paymentMethod === "COD" ? (order.totalEstimate - order.codDueAmount) : order.totalEstimate)
       : 0;
 
-    if (amountPaid > 0 && order.cashfreeOrderId) {
+    if (amountPaid > 0 && (order.cashfreeOrderId || order.razorpayOrderId)) {
       const refundAmount = Math.max(0, Math.round((amountPaid * 0.95) * 100) / 100);
-      const deductionAmount = amountPaid - refundAmount;
-      
+
       order.refundAmount = refundAmount;
       order.refundReason = reason || "Cancelled by customer";
       order.refundStatus = "PENDING";
-      
+
       try {
-        const refundPayload = {
-          refund_id: `refund_${order._id.toString()}_${Date.now()}`,
-          refund_amount: refundAmount,
-          refund_note: reason || "Cancelled by customer",
-          refund_speed: "STANDARD"
-        };
-        
-        const { data } = await cashfree.post(
-          `/pg/orders/${order.cashfreeOrderId}/refunds`,
-          refundPayload
-        );
-        
-        order.refundId = data.refund_id;
-      } catch (cashfreeErr) {
-        console.error("Cashfree customer refund failed:", cashfreeErr.response?.data || cashfreeErr.message);
+        const { refundOrderPayment } = await import("../services/paymentGateway.service.js");
+        const refRes = await refundOrderPayment({
+          order,
+          refundAmount,
+          reason: reason || "Cancelled by customer"
+        });
+        order.refundId = refRes.refundId;
+        order.refundStatus = refRes.status || "PENDING";
+        if (order.splitDetails?.enabled) {
+          order.splitDetails.status = "REVERSED";
+        }
+      } catch (refundErr) {
+        console.error("Gateway customer refund failed:", refundErr.response?.data || refundErr.message);
         order.refundStatus = "FAILED";
         await order.save();
-        
+
         return res.status(500).json({
           error: "order_cancelled_but_refund_failed",
           message: "Order has been cancelled, but refund failed. Please contact support.",
@@ -1723,6 +1607,14 @@ router.patch("/:id/status", auth, requirePermission("orders"), async (req, res) 
     if (!order) return res.status(404).json({ error: "not_found" });
 
     order.status = req.body.status;
+    if (req.body.status === "CANCELLED" && order.stockDeducted) {
+      await restoreOrderStock(order, {
+        reason: "Admin updated status to CANCELLED",
+        cancelledBy: "admin",
+        actorId: req.user?.id || "",
+        actorRole: req.user?.role || "admin"
+      });
+    }
     if (["DELIVERED", "FULFILLED"].includes(req.body.status)) {
       order.paymentStatus = "PAID";
       try {
@@ -1874,120 +1766,125 @@ router.patch("/:id/finalize-cod", auth, requirePermission("orders"), async (req,
   }
 });
 
-// Admin standard delhivery shipment map to shiprocket
-router.post("/:id/delhivery/standard-shipment", auth, requirePermission("orders"), async (req, res) => {
+// Unified Admin Shipment Creation (routes through Admin-enabled Delhivery / Shadowfax)
+const handleAdminCreateShipment = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   try {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ error: "not_found" });
 
-    const updated = await tryCreateDelhiveryShipment(order);
-    if (updated && updated.shipping?.waybill) {
-      res.json({ success: true, waybill: updated.shipping.waybill });
-    } else {
-      res.status(400).json({ error: "shipment_creation_failed", message: "Failed to create Delhivery shipment. Please verify pincodes or configuration." });
-    }
+    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
+    const forcedProvider = req.body?.provider || null;
+    const result = await createShipmentForOrder(order, {
+      forcedProvider,
+      actorRole: req.user?.role || "admin",
+      actorId: req.user?.id || null
+    });
+
+    res.json({
+      success: true,
+      provider: result.provider,
+      waybill: result.waybill,
+      trackingUrl: result.trackingUrl
+    });
   } catch (err) {
     res.status(500).json({ error: "shipment_creation_failed", message: err.message });
   }
-});
+};
 
-// Admin Delhivery Shipping Label - Always returns authentic PDF
-router.get("/:id/delhivery/label/:waybill", auth, requirePermission("orders"), async (req, res) => {
+router.post("/:id/shipment/create", auth, requirePermission("orders"), handleAdminCreateShipment);
+router.post("/:id/delhivery/standard-shipment", auth, requirePermission("orders"), handleAdminCreateShipment);
+
+// Unified Admin Shipping Label PDF (Delhivery or Shadowfax based on order provider)
+const handleAdminShipmentLabel = async (req, res) => {
   const waybill = req.params.waybill;
   try {
     const order = await Order.findById(req.params.id).populate("store");
     if (!order) return res.status(404).json({ error: "order_not_found" });
 
-    const { generateLabel } = await import("../services/delhivery.service.js");
-    const labelResult = await generateLabel([waybill]);
+    const { generateOrderLabelBuffer } = await import("../services/shippingOrchestrator.service.js");
+    const pdfBuffer = await generateOrderLabelBuffer(order, waybill);
+    const providerTag = String(order.shipping?.provider || "courier").toLowerCase();
 
-    // If Delhivery returns direct PDF buffer, stream it immediately
-    if (labelResult.pdfBuffer) {
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
-      return res.send(labelResult.pdfBuffer);
-    }
-
-    // Generate authentic Delhivery PDF label with vector Code 128 barcodes
-    const { generateDelhiveryPdfLabel } = await import("../lib/delhiveryPdfGenerator.js");
-    const packageData = labelResult.data?.packages?.[0] || labelResult.data || {};
-    const pdfBuffer = await generateDelhiveryPdfLabel({
-      order,
-      waybill,
-      packageData,
-      store: order.store || {}
-    });
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
+    res.setHeader("Content-Disposition", `inline; filename=${providerTag}_${waybill}.pdf`);
     return res.send(pdfBuffer);
   } catch (err) {
-    console.error("Admin delhivery label generation failed:", err.response?.data || err.message);
-    try {
-      const order = await Order.findById(req.params.id).populate("store").lean();
-      if (!order) return res.status(404).send("Order not found");
-      const { generateDelhiveryPdfLabel } = await import("../lib/delhiveryPdfGenerator.js");
-      const pdfBuffer = await generateDelhiveryPdfLabel({
-        order,
-        waybill,
-        packageData: {},
-        store: order.store || {}
-      });
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename=delhivery_${waybill}.pdf`);
-      return res.send(pdfBuffer);
-    } catch (fallbackErr) {
-      res.status(500).json({ error: "label_generation_failed", message: fallbackErr.message });
-    }
+    console.error("Admin label generation failed:", err.message);
+    res.status(500).json({ error: "label_generation_failed", message: err.message });
   }
-});
+};
 
-// Repay for failed payments
+router.get("/:id/shipment/label/:waybill", auth, requirePermission("orders"), handleAdminShipmentLabel);
+router.get("/:id/delhivery/label/:waybill", auth, requirePermission("orders"), handleAdminShipmentLabel);
+
+// Repay for failed payments (supports both Cashfree & Razorpay per Admin settings)
 router.post("/:id/repay", auth, requireRole("customer"), async (req, res) => {
   try {
     const { id } = req.params;
-    const order = await Order.findById(id);
+    const order = await Order.findById(id).populate("store");
     if (!order) {
       return res.status(404).json({ error: "order_not_found" });
     }
     if (order.paymentStatus !== "FAILED" && order.paymentStatus !== "PENDING") {
       return res.status(400).json({ error: "cannot_repay" });
     }
-    // Check if customer owns the order
-    const customer = await Customer.findOne({ user: req.user.id });
+    const customer = await Customer.findById(req.user.id);
     if (!customer || order.customer.phone !== customer.phone) {
       return res.status(403).json({ error: "forbidden" });
     }
-    // Re-initiate payment (similar to prepare-payment)
-    const paymentPayload = {
-      order_id: order._id.toString(),
-      order_amount: order.totalEstimate,
-      order_currency: "INR",
-      customer_details: {
-        customer_id: customer._id.toString(),
-        customer_name: order.customer.name,
-        customer_email: order.customer.email || "customer@example.com",
-        customer_phone: order.customer.phone
+
+    const payableNow = order.paymentMethod === "COD"
+      ? Math.ceil((order.totalEstimate || 0) * 0.15)
+      : order.totalEstimate;
+
+    const { initiatePaymentOrder } = await import("../services/paymentGateway.service.js");
+    const gwResult = await initiatePaymentOrder({
+      amount: payableNow,
+      orderReceipt: `repay_${order._id.toString()}_${Date.now()}`,
+      customer: {
+        customerId: customer._id.toString(),
+        name: order.customer.name,
+        email: order.customer.email || "customer@example.com",
+        phone: order.customer.phone
       },
-      order_meta: {
-        return_url: `${process.env.FRONTEND_URL}/orders/${order._id}`,
-        notify_url: `${process.env.BACKEND_URL}/api/orders/webhook`
-      }
-    };
-    const { data } = await authCashfree().post("/pg/orders", paymentPayload);
-    order.cashfreeOrderId = data.order_id;
+      store: order.store,
+      storeRevenue: order.storeRevenue || 0,
+      adminRevenue: order.adminRevenue || 0,
+      paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE"
+    });
+
+    order.paymentGateway = gwResult.gateway;
+    if (gwResult.gateway === "RAZORPAY") {
+      order.razorpayOrderId = gwResult.razorpayOrderId;
+    } else {
+      order.cashfreeOrderId = gwResult.cashfreeOrderId;
+    }
+    if (gwResult.splitDetails) {
+      order.splitDetails = gwResult.splitDetails;
+    }
     order.paymentStatus = "PENDING";
     order.status = "PENDING_PAYMENT";
     await order.save();
+
     await AuditLog.create({
       actorId: req.user.id,
       actorRole: "customer",
       type: "ORDER_PAYMENT_RETRY",
       entityType: "ORDER",
       entityId: order._id.toString(),
-      note: "Retried payment"
+      note: `Retried payment via ${gwResult.gateway}`
     });
-    res.json({ success: true, payment_session_id: data.payment_session_id, order_id: data.order_id });
+
+    res.json({
+      success: true,
+      gateway: gwResult.gateway,
+      payment_session_id: gwResult.paymentSessionId || null,
+      order_id: gwResult.gatewayOrderId,
+      razorpayOrderId: gwResult.razorpayOrderId || null,
+      razorpayKeyId: gwResult.razorpayKeyId || null,
+      amountInPaise: gwResult.amountInPaise || null
+    });
   } catch (err) {
     res.status(500).json({ error: "repay_failed", message: err.message });
   }
@@ -2014,6 +1911,14 @@ router.put("/:id/status", auth, requireRole(["admin", "seller"]), async (req, re
       }
     }
     order.status = status;
+    if (status === "CANCELLED" && order.stockDeducted) {
+      await restoreOrderStock(order, {
+        reason: `Status changed to CANCELLED by ${req.user.role}`,
+        cancelledBy: req.user.role,
+        actorId: req.user?.id || "",
+        actorRole: req.user?.role || "user"
+      });
+    }
     await order.save();
     await AuditLog.create({
       actorId: req.user.id,

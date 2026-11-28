@@ -394,7 +394,8 @@ router.get("/stats", auth, async (req, res) => {
 
 router.get("/settings", auth, requireRole("admin"), async (req, res) => {
   try {
-    const settings = await SystemSetting.findOne();
+    const { getSystemRoutingConfig } = await import("../services/gatewayConfig.service.js");
+    const routing = await getSystemRoutingConfig();
     res.json({
       companyName: process.env.COMPANY_NAME || "Click2Kart",
       companyGst: process.env.COMPANY_GST || "",
@@ -402,8 +403,11 @@ router.get("/settings", auth, requireRole("admin"), async (req, res) => {
       companyPhone: process.env.COMPANY_PHONE || "",
       companyEmail: process.env.COMPANY_EMAIL || "",
       lowStockThreshold: Number(process.env.LOW_STOCK_THRESHOLD ?? 5),
-      freeDeliveryAbove: settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999),
-      supportWebhookUrl: settings?.supportWebhookUrl || process.env.SUPPORT_WEBHOOK_URL || ""
+      ...routing,
+      cashfreeConfigured: Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY),
+      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      delhiveryConfigured: Boolean(process.env.DELHIVERY_API_TOKEN || process.env.DELHIVERY_TOKEN),
+      shadowfaxConfigured: Boolean(process.env.SHADOWFAX_API_TOKEN)
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch settings" });
@@ -412,7 +416,20 @@ router.get("/settings", auth, requireRole("admin"), async (req, res) => {
 
 router.put("/settings", auth, requireRole("admin"), async (req, res) => {
   try {
-    const { freeDeliveryAbove, supportWebhookUrl } = req.body;
+    const {
+      freeDeliveryAbove,
+      supportWebhookUrl,
+      cashfreeEnabled,
+      razorpayEnabled,
+      primaryPaymentGateway,
+      autoFallbackPayment,
+      easySplitEnabled,
+      splitSettlementMode,
+      delhiveryEnabled,
+      shadowfaxEnabled,
+      primaryDeliveryChannel,
+      autoFallbackDelivery
+    } = req.body;
 
     let settings = await SystemSetting.findOne();
     if (!settings) {
@@ -430,15 +447,100 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
       settings.supportWebhookUrl = String(supportWebhookUrl).trim();
     }
 
+    if (cashfreeEnabled !== undefined) settings.cashfreeEnabled = Boolean(cashfreeEnabled);
+    if (razorpayEnabled !== undefined) settings.razorpayEnabled = Boolean(razorpayEnabled);
+
+    if (!settings.cashfreeEnabled && !settings.razorpayEnabled) {
+      return res.status(400).json({
+        error: "cannot_disable_both_gateways",
+        message: "At least one payment gateway (Cashfree or Razorpay) must remain enabled."
+      });
+    }
+
+    if (primaryPaymentGateway !== undefined) {
+      const pg = String(primaryPaymentGateway).toUpperCase();
+      if (!["CASHFREE", "RAZORPAY"].includes(pg)) {
+        return res.status(400).json({ error: "Invalid primaryPaymentGateway" });
+      }
+      settings.primaryPaymentGateway = pg;
+    }
+    // Keep primary aligned with whichever gateway is enabled if primary was turned off
+    if (settings.primaryPaymentGateway === "CASHFREE" && !settings.cashfreeEnabled) {
+      settings.primaryPaymentGateway = "RAZORPAY";
+    } else if (settings.primaryPaymentGateway === "RAZORPAY" && !settings.razorpayEnabled) {
+      settings.primaryPaymentGateway = "CASHFREE";
+    }
+
+    if (autoFallbackPayment !== undefined) settings.autoFallbackPayment = Boolean(autoFallbackPayment);
+    if (easySplitEnabled !== undefined) settings.easySplitEnabled = Boolean(easySplitEnabled);
+    if (splitSettlementMode !== undefined && ["INSTANT", "ON_DELIVERY"].includes(splitSettlementMode)) {
+      settings.splitSettlementMode = splitSettlementMode;
+    }
+
+    if (delhiveryEnabled !== undefined) settings.delhiveryEnabled = Boolean(delhiveryEnabled);
+    if (shadowfaxEnabled !== undefined) settings.shadowfaxEnabled = Boolean(shadowfaxEnabled);
+
+    if (!settings.delhiveryEnabled && !settings.shadowfaxEnabled) {
+      return res.status(400).json({
+        error: "cannot_disable_both_couriers",
+        message: "At least one delivery channel (Delhivery or Shadowfax) must remain enabled."
+      });
+    }
+
+    if (primaryDeliveryChannel !== undefined) {
+      const ch = String(primaryDeliveryChannel).toUpperCase();
+      if (!["DELHIVERY", "SHADOWFAX"].includes(ch)) {
+        return res.status(400).json({ error: "Invalid primaryDeliveryChannel" });
+      }
+      settings.primaryDeliveryChannel = ch;
+    }
+    if (settings.primaryDeliveryChannel === "DELHIVERY" && !settings.delhiveryEnabled) {
+      settings.primaryDeliveryChannel = "SHADOWFAX";
+    } else if (settings.primaryDeliveryChannel === "SHADOWFAX" && !settings.shadowfaxEnabled) {
+      settings.primaryDeliveryChannel = "DELHIVERY";
+    }
+
+    if (autoFallbackDelivery !== undefined) settings.autoFallbackDelivery = Boolean(autoFallbackDelivery);
+
     await settings.save();
+
+    const { getSystemRoutingConfig } = await import("../services/gatewayConfig.service.js");
+    const routing = await getSystemRoutingConfig();
 
     res.json({
       success: true,
-      freeDeliveryAbove: settings.freeDeliveryAbove,
-      supportWebhookUrl: settings.supportWebhookUrl
+      ...routing
     });
   } catch (err) {
     res.status(500).json({ error: err.message || "Failed to update settings" });
+  }
+});
+
+// Admin: Trigger / retry Easy Split & Razorpay Route onboarding for a seller store
+router.post("/stores/:id/sync-payout-accounts", auth, requireRole("admin"), async (req, res) => {
+  try {
+    const store = await Store.findById(req.params.id);
+    if (!store) return res.status(404).json({ error: "Store not found" });
+
+    const [{ syncCashfreeVendor }, { syncRazorpayLinkedAccount }] = await Promise.all([
+      import("../services/cashfreeSplit.service.js"),
+      import("../services/razorpay.service.js")
+    ]);
+
+    const [cashfreeRes, razorpayRes] = await Promise.all([
+      syncCashfreeVendor(store),
+      syncRazorpayLinkedAccount(store)
+    ]);
+
+    const updated = await Store.findById(req.params.id).select("-password").lean();
+    res.json({
+      success: true,
+      store: updated,
+      cashfree: cashfreeRes,
+      razorpay: razorpayRes
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to sync payout accounts" });
   }
 });
 

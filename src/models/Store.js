@@ -43,6 +43,7 @@ const storeSchema = new mongoose.Schema(
     pickupName: { type: String, default: "" },
     pickupPhone: { type: String, default: "" },
     delhiveryPickupLocation: { type: String, default: "" },
+    shadowfaxPickupCode: { type: String, default: "" },
     pendingPickupAddress: {
       line1: { type: String, default: "" },
       line2: { type: String, default: "" },
@@ -66,9 +67,40 @@ const storeSchema = new mongoose.Schema(
       accountName: { type: String, default: "" },
       accountNumber: { type: String, default: "" },
       ifscCode: { type: String, default: "" },
-      bankName: { type: String, default: "" }
+      bankName: { type: String, default: "" },
+      accountType: { type: String, enum: ["SAVINGS", "CURRENT"], default: "CURRENT" }
     },
-    upiId: { type: String, default: "" }
+    upiId: { type: String, default: "" },
+
+    // Seller KYC & Payout Gateway Onboarding (Cashfree Easy Split + Razorpay Route)
+    panNumber: { type: String, default: "", uppercase: true, trim: true },
+    businessType: {
+      type: String,
+      enum: ["INDIVIDUAL", "PROPRIETORSHIP", "PARTNERSHIP", "PRIVATE_LIMITED", "LLP"],
+      default: "PROPRIETORSHIP"
+    },
+    legalBusinessName: { type: String, default: "" },
+    contactName: { type: String, default: "" },
+    cinNumber: { type: String, default: "", uppercase: true, trim: true },
+    splitPayoutEnabled: { type: Boolean, default: true },
+
+    cashfreeVendorId: { type: String, default: "" },
+    cashfreeVendorStatus: {
+      type: String,
+      enum: ["NOT_CREATED", "PENDING", "ACTIVE", "FAILED"],
+      default: "NOT_CREATED"
+    },
+    cashfreeLastError: { type: String, default: "" },
+
+    razorpayAccountId: { type: String, default: "" },
+    razorpayStakeholderId: { type: String, default: "" },
+    razorpayProductId: { type: String, default: "" },
+    razorpayAccountStatus: {
+      type: String,
+      enum: ["NOT_CREATED", "PENDING", "ACTIVATED", "NEEDS_CLARIFICATION", "FAILED"],
+      default: "NOT_CREATED"
+    },
+    razorpayLastError: { type: String, default: "" }
   },
   { timestamps: true }
 );

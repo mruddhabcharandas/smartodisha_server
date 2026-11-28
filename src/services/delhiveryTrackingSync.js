@@ -1,22 +1,38 @@
 import Order from "../models/Order.js";
 import AuditLog from "../models/AuditLog.js";
 import * as delhivery from "./delhivery.service.js";
+import * as shadowfax from "./shadowfax.service.js";
+import { releaseRazorpayTransferHold } from "./razorpay.service.js";
 import { notifyAdmin } from "../lib/socket.js";
 import { createBillFromData } from "../lib/billing.js";
 import { creditSellerWalletForOrder } from "../routes/orderRoutes.js";
-import { sendEmail, renderMail, sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
+import { restoreOrderStock } from "../lib/inventory.js";
+import { sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
 
 /**
- * Maps raw Delhivery status text / code to internal Order status enum:
+ * Maps raw Delhivery / Shadowfax status text / code to internal Order status enum:
  * ["PENDING", "PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED", "RETURNED"]
  */
 export const mapDelhiveryStatusToOrderStatus = (rawStatus = "") => {
   if (!rawStatus) return null;
-  const s = String(rawStatus).trim().toLowerCase();
+  const s = String(rawStatus).trim().toLowerCase().replace(/_/g, " ");
 
-  // 1. Delivered / Consignee Receipt
+  // 1. Returned / RTO / DTO (check before delivered so "rto delivered" maps to RETURNED)
   if (
-    (s.includes("deliver") && !s.includes("undeliver") && !s.includes("out for deliver") && !s.includes("attempt") && !s.includes("rto deliver")) ||
+    s.includes("rto") ||
+    s.includes("dto") ||
+    s.includes("return to origin") ||
+    s.includes("returned to seller") ||
+    s.includes("returned to shipper") ||
+    s === "rt" ||
+    s === "returned"
+  ) {
+    return "RETURNED";
+  }
+
+  // 2. Delivered / Consignee Receipt
+  if (
+    (s.includes("deliver") && !s.includes("undeliver") && !s.includes("out for deliver") && !s.includes("attempt")) ||
     s === "dl" ||
     s === "del" ||
     s.includes("delivered to consignee")
@@ -24,7 +40,7 @@ export const mapDelhiveryStatusToOrderStatus = (rawStatus = "") => {
     return "DELIVERED";
   }
 
-  // 2. Out for delivery
+  // 3. Out for delivery
   if (
     s.includes("out for delivery") ||
     s.includes("out for deliver") ||
@@ -32,18 +48,6 @@ export const mapDelhiveryStatusToOrderStatus = (rawStatus = "") => {
     s === "ofd"
   ) {
     return "OUT_FOR_DELIVERY";
-  }
-
-  // 3. Returned / RTO / DTO
-  if (
-    s.includes("rto") ||
-    s.includes("dto") ||
-    s.includes("return to origin") ||
-    s.includes("returned to seller") ||
-    s.includes("returned to shipper") ||
-    s === "rt"
-  ) {
-    return "RETURNED";
   }
 
   // 4. Cancelled
@@ -56,22 +60,21 @@ export const mapDelhiveryStatusToOrderStatus = (rawStatus = "") => {
     return "CANCELLED";
   }
 
-  // 5. In transit / Shipped / Manifested
+  // 5. In transit / Shipped / Manifested / Picked
   if (
     s.includes("manifest") ||
     s.includes("in transit") ||
     s.includes("in-transit") ||
     s.includes("dispatched") ||
-    s.includes("picked up") ||
-    s.includes("pickup done") ||
-    s.includes("pickup scheduled") ||
-    s.includes("pending pickup") ||
+    s.includes("picked") ||
+    s.includes("pickup") ||
     s.includes("arrived") ||
     s.includes("reached") ||
     s.includes("hub") ||
     s.includes("center") ||
     s.includes("transit") ||
-    s.includes("shipped")
+    s.includes("shipped") ||
+    s.includes("assigned")
   ) {
     return "SHIPPED";
   }
@@ -84,9 +87,8 @@ export const mapDelhiveryStatusToOrderStatus = (rawStatus = "") => {
   return null;
 };
 
-/**
- * Hierarchy level of order statuses to prevent backward transitions from final states
- */
+export const mapCourierStatusToOrderStatus = mapDelhiveryStatusToOrderStatus;
+
 const STATUS_HIERARCHY = {
   PENDING: 1,
   PENDING_PAYMENT: 1,
@@ -101,9 +103,9 @@ const STATUS_HIERARCHY = {
 };
 
 /**
- * Updates a single order with Delhivery tracking status
+ * Updates a single order with courier tracking status (Delhivery or Shadowfax)
  */
-export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStatus, meta = {}) => {
+export const updateOrderWithDelhiveryStatus = async (orderOrId, rawCourierStatus, meta = {}) => {
   try {
     let order = orderOrId;
     if (typeof orderOrId === "string" || orderOrId instanceof String) {
@@ -111,16 +113,19 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
     }
     if (!order) return { success: false, error: "Order not found" };
 
-    const cleanRawStatus = String(rawDelhiveryStatus || "").trim();
+    const cleanRawStatus = String(rawCourierStatus || "").trim();
     if (!cleanRawStatus) return { success: false, error: "Empty status" };
+
+    const provider =
+      meta.provider ||
+      order.shipping?.provider ||
+      (order.shadowfaxAwb ? "SHADOWFAX" : "DELHIVERY");
 
     let hasChanged = false;
     const previousOrderStatus = order.status;
-    const previousShippingStatus = order.shipping?.status || "";
 
-    // 1. Always update shipping status string
     if (!order.shipping) {
-      order.shipping = { provider: "DELHIVERY" };
+      order.shipping = { provider };
     }
     if (order.shipping.status !== cleanRawStatus) {
       order.shipping.status = cleanRawStatus;
@@ -130,16 +135,19 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
 
     if (meta.waybill && !order.shipping.waybill) {
       order.shipping.waybill = meta.waybill;
-      order.delhiveryWaybill = meta.waybill;
-      order.shipping.trackingUrl = `https://www.delhivery.com/track/package/${meta.waybill}`;
+      if (provider === "SHADOWFAX") {
+        order.shadowfaxAwb = meta.waybill;
+        order.shipping.trackingUrl = `https://tracker.shadowfax.in/#/track/${meta.waybill}`;
+      } else {
+        order.delhiveryWaybill = meta.waybill;
+        order.shipping.trackingUrl = `https://www.delhivery.com/track/package/${meta.waybill}`;
+      }
       hasChanged = true;
     }
 
-    // 2. Map to internal Order status
     const targetStatus = mapDelhiveryStatusToOrderStatus(cleanRawStatus);
 
     if (targetStatus && targetStatus !== order.status) {
-      // Prevent downgrade if order is already marked DELIVERED or CANCELLED, unless it is RTO
       const currentLevel = STATUS_HIERARCHY[order.status] || 0;
       const targetLevel = STATUS_HIERARCHY[targetStatus] || 0;
 
@@ -147,30 +155,46 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
         order.status !== "DELIVERED" || targetStatus === "RETURNED" || targetStatus === "CANCELLED";
 
       if (isAllowedTransition && (targetLevel >= currentLevel || targetStatus === "CANCELLED" || targetStatus === "RETURNED")) {
-        console.log(`[Delhivery Sync] Order ${order.orderNumber || order._id}: ${order.status} -> ${targetStatus} (via Delhivery: "${cleanRawStatus}")`);
+        console.log(`[Tracking Sync - ${provider}] Order ${order.orderNumber || order._id}: ${order.status} -> ${targetStatus} ("${cleanRawStatus}")`);
         order.status = targetStatus;
         hasChanged = true;
 
-        // Trigger Customer Status Emails based on tracking
+        if ((targetStatus === "CANCELLED" || targetStatus === "RETURNED") && order.stockDeducted) {
+          try {
+            await restoreOrderStock(order, {
+              reason: `Tracking sync status (${provider}): ${targetStatus}`,
+              cancelledBy: `${provider.toLowerCase()}_sync`
+            });
+          } catch (restoreErr) {
+            console.error(`[Tracking Sync] Stock restoration error for order ${order._id}:`, restoreErr.message);
+          }
+        }
+
         if (targetStatus === "SHIPPED") {
-          sendCustomerOrderStatusUpdateEmail(order, "SHIPPED").catch(err => {
-            console.warn(`[Delhivery Sync] Shipped email error:`, err.message);
-          });
+          sendCustomerOrderStatusUpdateEmail(order, "SHIPPED").catch(() => {});
         } else if (targetStatus === "OUT_FOR_DELIVERY") {
-          sendCustomerOrderStatusUpdateEmail(order, "OUT_FOR_DELIVERY").catch(err => {
-            console.warn(`[Delhivery Sync] Out for delivery email error:`, err.message);
-          });
+          sendCustomerOrderStatusUpdateEmail(order, "OUT_FOR_DELIVERY").catch(() => {});
         } else if (targetStatus === "DELIVERED") {
           order.paymentStatus = "PAID";
 
-          // Credit seller wallet
+          // Release held Razorpay Route transfer if order used ON_DELIVERY Easy Split
+          if (order.splitDetails?.enabled && order.splitDetails?.gateway === "RAZORPAY" && order.splitDetails?.status === "ON_HOLD" && order.splitDetails?.transferId) {
+            try {
+              await releaseRazorpayTransferHold(order.splitDetails.transferId);
+              order.splitDetails.status = "SETTLED";
+              order.splitDetails.settledAt = new Date();
+            } catch (relErr) {
+              console.warn(`[Tracking Sync] Failed to release Razorpay transfer hold for order ${order._id}:`, relErr.message);
+            }
+          }
+
+          // Credit seller wallet (or record split settlement)
           try {
             await creditSellerWalletForOrder(order._id);
           } catch (walletErr) {
-            console.error(`[Delhivery Sync] Seller wallet credit error for order ${order._id}:`, walletErr.message);
+            console.error(`[Tracking Sync] Seller wallet credit error for order ${order._id}:`, walletErr.message);
           }
 
-          // Generate bill if missing
           try {
             await createBillFromData({
               customerData: { phone: order.customer.phone, name: order.customer.name, email: order.customer.email },
@@ -178,14 +202,9 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
               paymentType: order.paymentMethod,
               existingOrderId: order._id
             });
-          } catch (billingErr) {
-            // Ignore if bill already exists or stock handled
-          }
+          } catch {}
 
-          // Send Luxury Delivery Confirmation Email
-          sendCustomerOrderStatusUpdateEmail(order, "DELIVERED").catch(mailErr => {
-            console.warn(`[Delhivery Sync] Delivery email notification failed:`, mailErr.message);
-          });
+          sendCustomerOrderStatusUpdateEmail(order, "DELIVERED").catch(() => {});
         }
       }
     }
@@ -193,23 +212,22 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
     if (hasChanged) {
       await order.save();
 
-      // Audit Log
       try {
         await AuditLog.create({
           actorId: null,
-          actorRole: "delhivery",
+          actorRole: provider.toLowerCase(),
           type: "ORDER_STATUS",
           entityType: "ORDER",
           entityId: order._id.toString(),
-          note: `Delhivery status synced: "${cleanRawStatus}". Order status: ${previousOrderStatus} -> ${order.status}`
+          note: `${provider} status synced: "${cleanRawStatus}". Order status: ${previousOrderStatus} -> ${order.status}`
         });
       } catch {}
 
-      // Socket notification to Admin room
       notifyAdmin("order_status_updated", {
         orderId: order._id,
         orderNumber: order.orderNumber,
         status: order.status,
+        provider,
         delhiveryStatus: cleanRawStatus,
         waybill: order.shipping?.waybill
       });
@@ -218,20 +236,24 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawDelhiveryStat
     return {
       success: true,
       hasChanged,
+      provider,
       orderId: order._id,
       orderNumber: order.orderNumber,
       orderStatus: order.status,
       delhiveryStatus: cleanRawStatus,
+      courierStatus: cleanRawStatus,
       waybill: order.shipping?.waybill
     };
   } catch (err) {
-    console.error("[Delhivery Sync] Update error:", err);
+    console.error("[Tracking Sync] Update error:", err);
     return { success: false, error: err.message };
   }
 };
 
+export const updateOrderWithCourierStatus = updateOrderWithDelhiveryStatus;
+
 /**
- * Queries Delhivery Tracking API for a given order and updates database directly
+ * Queries the exact shipping provider of an order (Delhivery or Shadowfax) and updates DB
  */
 export const syncOrderDelhiveryStatus = async (orderOrId) => {
   try {
@@ -241,24 +263,36 @@ export const syncOrderDelhiveryStatus = async (orderOrId) => {
     }
     if (!order) return { success: false, error: "Order not found" };
 
-    const waybill = order.shipping?.waybill || order.delhiveryWaybill;
+    const provider =
+      order.shipping?.provider ||
+      (order.shadowfaxAwb ? "SHADOWFAX" : "DELHIVERY");
+    const waybill =
+      order.shipping?.waybill ||
+      (provider === "SHADOWFAX" ? order.shadowfaxAwb : order.delhiveryWaybill);
+
     if (!waybill) {
-      return { success: false, error: "Order does not have a Delhivery waybill number" };
+      return { success: false, error: "Order does not have a tracking/waybill number" };
     }
 
-    const trackingResult = await delhivery.trackShipment(waybill);
-    const rawStatus = trackingResult.status || "";
+    const trackingResult =
+      provider === "SHADOWFAX"
+        ? await shadowfax.trackShipment(waybill)
+        : await delhivery.trackShipment(waybill);
+
+    const rawStatus = trackingResult?.status || "";
 
     if (!rawStatus || rawStatus === "Not Found" || rawStatus === "Unknown") {
       return {
         success: true,
         updated: false,
-        message: "No new tracking scan available from Delhivery",
+        provider,
+        message: `No new tracking scan available from ${provider}`,
         raw: trackingResult
       };
     }
 
     const updateRes = await updateOrderWithDelhiveryStatus(order, rawStatus, {
+      provider,
       waybill,
       location: trackingResult.location,
       timestamp: trackingResult.timestamp,
@@ -270,20 +304,23 @@ export const syncOrderDelhiveryStatus = async (orderOrId) => {
       tracking: trackingResult
     };
   } catch (err) {
-    console.error(`[Delhivery Sync] Failed to sync order:`, err.message);
+    console.error("[Tracking Sync] Failed to sync order:", err.message);
     return { success: false, error: err.message };
   }
 };
 
+export const syncOrderCourierStatus = syncOrderDelhiveryStatus;
+
 /**
- * Syncs all active Delhivery orders currently in fulfillment
+ * Syncs all active shipments across BOTH Delhivery and Shadowfax (strictly using each order's provider)
  */
 export const syncAllActiveDelhiveryOrders = async () => {
   try {
     const activeOrders = await Order.find({
       $or: [
         { "shipping.waybill": { $exists: true, $ne: "" } },
-        { delhiveryWaybill: { $exists: true, $ne: "" } }
+        { delhiveryWaybill: { $exists: true, $ne: "" } },
+        { shadowfaxAwb: { $exists: true, $ne: "" } }
       ],
       status: { $in: ["CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY"] }
     }).limit(100);
@@ -292,7 +329,7 @@ export const syncAllActiveDelhiveryOrders = async () => {
       return { total: 0, updated: 0, message: "No active shipments to sync" };
     }
 
-    console.log(`[Delhivery Poller] Syncing ${activeOrders.length} active shipments from Delhivery...`);
+    console.log(`[Tracking Poller] Syncing ${activeOrders.length} active shipments (Delhivery & Shadowfax)...`);
 
     let updatedCount = 0;
     for (const order of activeOrders) {
@@ -301,24 +338,29 @@ export const syncAllActiveDelhiveryOrders = async () => {
         if (res.hasChanged) {
           updatedCount++;
         }
-        // Small delay to be polite to Delhivery API rate limits
-        await new Promise(r => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 150));
       } catch (e) {
-        console.warn(`[Delhivery Poller] Error syncing order ${order._id}:`, e.message);
+        console.warn(`[Tracking Poller] Error syncing order ${order._id}:`, e.message);
       }
     }
 
-    console.log(`[Delhivery Poller] Completed: ${updatedCount}/${activeOrders.length} orders updated.`);
+    console.log(`[Tracking Poller] Completed: ${updatedCount}/${activeOrders.length} orders updated.`);
     return { total: activeOrders.length, updated: updatedCount };
   } catch (err) {
-    console.error("[Delhivery Poller] Global sync failed:", err);
+    console.error("[Tracking Poller] Global sync failed:", err);
     return { error: err.message };
   }
 };
 
+export const syncAllActiveShipments = syncAllActiveDelhiveryOrders;
+
 export default {
   mapDelhiveryStatusToOrderStatus,
+  mapCourierStatusToOrderStatus,
   updateOrderWithDelhiveryStatus,
+  updateOrderWithCourierStatus,
   syncOrderDelhiveryStatus,
-  syncAllActiveDelhiveryOrders
+  syncOrderCourierStatus,
+  syncAllActiveDelhiveryOrders,
+  syncAllActiveShipments
 };
