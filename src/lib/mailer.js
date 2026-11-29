@@ -905,6 +905,24 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       `;
       break;
 
+    case "CANCEL_REJECTED":
+      subject = `Cancellation Request Declined: SmartOdisha #${orderNum}`;
+      badgeText = "CANCELLATION DECLINED";
+      badgeColor = "#d97706";
+      badgeBg = "#fef3c7";
+      heading = "Cancellation Request Update";
+      subheading = `Your cancellation request for order #${orderNum} was declined after review. Your order remains active.`;
+      ctaText = "View Order Details";
+      ctaUrl = `${FRONTEND_URL}/orders`;
+
+      statusCardContent = `
+        <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:18px; padding:20px; margin-bottom:24px;">
+          <div style="font-size:13px; font-weight:800; color:#92400e; margin-bottom:4px;">Admin Review Note:</div>
+          <div style="font-size:12px; color:#78350f; line-height:1.5;">${customDetails.adminNote || customDetails.reason || "Your order is already under processing or cannot be cancelled at this stage."}</div>
+        </div>
+      `;
+      break;
+
     default:
       break;
   }

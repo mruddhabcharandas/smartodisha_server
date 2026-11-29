@@ -14,6 +14,7 @@ import StockTxn from "../models/StockTxn.js";
 import { restoreOrderStock } from "../lib/inventory.js";
 import { sendEmail, sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
 import { delCache, bumpCacheVersion } from "../lib/redis.js";
+import { notifyAdmin } from "../lib/socket.js";
 
 const normalizeSpecifications = (arr) => {
   if (!Array.isArray(arr)) return [];
@@ -811,7 +812,7 @@ router.patch("/orders/:id/deliver", protect, async (req, res) => {
   }
 });
 
-// Cancel Order (seller)
+// Cancel Order Request (seller -> requires Admin approval before cancel & 95% refund)
 router.post("/orders/:id/cancel", protect, async (req, res) => {
   const { reason } = req.body || {};
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
@@ -824,92 +825,75 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
       return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
 
-    // Restore stock if it was previously deducted
-    await restoreOrderStock(order, {
-      reason: reason || "Cancelled by store",
-      cancelledBy: "store",
-      actorId: req.store._id.toString(),
-      actorRole: "store"
-    });
-
-    order.status = "CANCELLED";
-
-    // Reverse seller wallet earnings if order was previously credited
-    try {
-      const SellerTransaction = (await import("../models/SellerTransaction.js")).default;
-      const earningTxs = await SellerTransaction.find({ order: order._id, type: "EARNING" });
-      for (const tx of earningTxs) {
-        if (tx.amount > 0) {
-          await Store.findByIdAndUpdate(tx.store, { $inc: { walletPending: -tx.amount } });
-          await Store.updateOne({ _id: tx.store, walletPending: { $lt: 0 } }, { $set: { walletPending: 0 } });
-          await SellerTransaction.create({
-            store: tx.store,
-            type: "DEDUCTION",
-            amount: tx.amount,
-            order: order._id,
-            note: `Reversal for cancelled order #${order.orderNumber || order._id.toString().slice(-6).toUpperCase()}`
-          });
-        }
-      }
-    } catch (walletRevErr) {
-      console.error("Seller wallet reversal failed on store cancellation:", walletRevErr);
+    if (
+      order.shipping?.waybill ||
+      order.delhiveryWaybill ||
+      order.shadowfaxAwb ||
+      order.delhiveryOrderId ||
+      order.shiprocketOrderId
+    ) {
+      return res.status(400).json({ error: "cannot_cancel_shipped_order" });
     }
 
-    // Initiate gateway refund (Cashfree or Razorpay) if order was paid online
-    const amountPaid = order.paymentStatus === "PAID" && ["CASHFREE", "RAZORPAY", "COD"].includes(order.paymentMethod)
-      ? (order.paymentMethod === "COD" ? (order.totalEstimate - order.codDueAmount) : order.totalEstimate)
+    if (order.cancelRequest?.status === "PENDING") {
+      return res.status(400).json({
+        error: "cancel_request_already_pending",
+        message: "A cancellation request is already pending admin approval."
+      });
+    }
+
+    const cleanReason = String(reason || "Cancelled by store").trim();
+    const isPaid =
+      ["PAID", "PARTIAL_PAID", "PARTIALLY_PAID"].includes(order.paymentStatus) &&
+      ["CASHFREE", "RAZORPAY", "COD"].includes(order.paymentMethod);
+    const amountPaid = isPaid
+      ? (order.paymentMethod === "COD" ? Math.max(0, Number(order.totalEstimate || 0) - Number(order.codDueAmount || 0)) : Math.max(0, Number(order.totalEstimate || 0)))
       : 0;
+    const estimatedRefundAmount = amountPaid > 0 ? Math.max(0, Math.round((amountPaid * 0.95) * 100) / 100) : 0;
 
-    if (amountPaid > 0 && (order.cashfreeOrderId || order.razorpayOrderId)) {
-      const refundAmount = Math.max(0, Math.round((amountPaid * 0.95) * 100) / 100);
-
-      order.refundAmount = refundAmount;
-      order.refundReason = reason || "Cancelled by store";
-      order.refundStatus = "PENDING";
-
-      try {
-        const { refundOrderPayment } = await import("../services/paymentGateway.service.js");
-        const refRes = await refundOrderPayment({
-          order,
-          refundAmount,
-          reason: reason || "Cancelled by store"
-        });
-        order.refundId = refRes.refundId;
-        order.refundStatus = refRes.status || "PENDING";
-        if (order.splitDetails?.enabled) {
-          order.splitDetails.status = "REVERSED";
-        }
-      } catch (refundErr) {
-        console.error("Gateway store cancellation refund failed:", refundErr.response?.data || refundErr.message);
-        order.refundStatus = "FAILED";
-        await order.save();
-
-        return res.status(500).json({
-          error: "order_cancelled_but_refund_failed",
-          message: "Order has been cancelled, but refund failed. Please contact admin.",
-          order
-        });
-      }
-    }
-
+    order.cancelRequest = {
+      status: "PENDING",
+      reason: cleanReason,
+      requestedBy: "store",
+      requestedById: String(req.store._id),
+      requestedAt: new Date(),
+      reviewedBy: "",
+      reviewedAt: null,
+      adminNote: "",
+      estimatedRefundAmount
+    };
     await order.save();
 
     await AuditLog.create({
       actorId: req.store._id,
       actorRole: "store",
-      type: "ORDER_CANCEL",
+      type: "ORDER_CANCEL_REQUEST",
       entityType: "ORDER",
       entityId: order._id.toString(),
-      note: `Order cancelled by store manager. Reason: ${reason || "None"}`
+      note: `Store manager requested cancellation (pending admin approval). Reason: ${cleanReason}`
     });
 
-    sendCustomerOrderStatusUpdateEmail(order, "CANCELLED", { reason: reason || "Cancelled by store" }).catch(err => {
-      console.warn("Failed to send cancel email from store:", err?.message || err);
-    });
+    try {
+      notifyAdmin("new_cancel_request", {
+        _id: order._id,
+        orderNumber: order.orderNumber,
+        customer: order.customer,
+        totalEstimate: order.totalEstimate,
+        estimatedRefundAmount,
+        requestedBy: "store",
+        reason: cleanReason
+      });
+    } catch {}
 
-    res.json({ success: true, message: "Order cancelled successfully", order });
+    res.json({
+      success: true,
+      pendingApproval: true,
+      estimatedRefundAmount,
+      message: "Cancellation request sent to Admin for approval. Refund (95%) will process once approved.",
+      order
+    });
   } catch (err) {
-    console.error("Seller cancel order failed:", err);
+    console.error("Seller cancel request failed:", err);
     res.status(500).json({ error: "cancel_failed", message: err.message });
   }
 });
@@ -920,6 +904,12 @@ const handleSellerShipmentCreate = async (req, res) => {
   try {
     const order = await Order.findOne({ _id: req.params.id, store: req.store._id });
     if (!order) return res.status(404).json({ error: "order_not_found" });
+    if (order.cancelRequest?.status === "PENDING") {
+      return res.status(400).json({
+        error: "cancel_request_pending",
+        message: "Cannot create shipment while a cancellation request is pending admin approval."
+      });
+    }
 
     const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
     const forcedProvider = req.body?.provider || null;

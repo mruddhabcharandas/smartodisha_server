@@ -109,6 +109,17 @@ const orderSchema = new mongoose.Schema(
     refundReason: { type: String, default: "" },
     refundId: { type: String, default: "" },
     refundStatus: { type: String, enum: ["NONE", "PENDING", "SUCCESS", "FAILED"], default: "NONE" },
+    cancelRequest: {
+      status: { type: String, enum: ["NONE", "PENDING", "APPROVED", "REJECTED"], default: "NONE" },
+      reason: { type: String, default: "" },
+      requestedBy: { type: String, enum: ["", "customer", "store", "admin"], default: "" },
+      requestedById: { type: String, default: "" },
+      requestedAt: { type: Date },
+      reviewedBy: { type: String, default: "" },
+      reviewedAt: { type: Date },
+      adminNote: { type: String, default: "" },
+      estimatedRefundAmount: { type: Number, default: 0 }
+    },
     stockDeducted: { type: Boolean, default: false }
   },
   { timestamps: true }
@@ -147,6 +158,7 @@ orderSchema.pre('save', async function (next) {
 });
 
 orderSchema.index({ status: 1 });
+orderSchema.index({ "cancelRequest.status": 1, createdAt: -1 });
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ orderNumber: 1 });
 

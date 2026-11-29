@@ -244,6 +244,13 @@ const start = async () => {
         })
         .catch(err => console.error("Failed to initialize Delhivery sync worker:", err.message));
     }, 60 * 1000);
+
+    // Start twice-daily (12:00 AM / 12:00 PM IST) payment reconciliation scheduler (last 7 days pending orders)
+    import("./services/paymentReconciliation.service.js")
+      .then(({ startPaymentReconciliationScheduler }) => {
+        startPaymentReconciliationScheduler();
+      })
+      .catch(err => console.error("Failed to initialize payment reconciliation scheduler:", err.message));
   } catch (err) {
     console.error("Error during server setup:", err);
   }
