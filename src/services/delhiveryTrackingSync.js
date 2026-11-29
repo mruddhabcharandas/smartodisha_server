@@ -137,7 +137,7 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawCourierStatus
       order.shipping.waybill = meta.waybill;
       if (provider === "SHADOWFAX") {
         order.shadowfaxAwb = meta.waybill;
-        order.shipping.trackingUrl = `https://tracker.shadowfax.in/#/track/${meta.waybill}`;
+        order.shipping.trackingUrl = `https://tracker.shadowfax.in/#/track/${meta.waybill}/Fwd`;
       } else {
         order.delhiveryWaybill = meta.waybill;
         order.shipping.trackingUrl = `https://www.delhivery.com/track/package/${meta.waybill}`;

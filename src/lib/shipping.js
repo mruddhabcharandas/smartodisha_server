@@ -85,7 +85,7 @@ export const resolveOrderTrackingInfo = (order) => {
     "";
   const defaultUrl = waybill
     ? (isShadowfax
-        ? `https://tracker.shadowfax.in/#/track/${waybill}`
+        ? `https://tracker.shadowfax.in/#/track/${waybill}/Fwd`
         : `https://www.delhivery.com/track/package/${waybill}`)
     : "";
   const savedUrl = String(order?.shipping?.trackingUrl || "").trim();

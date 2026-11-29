@@ -424,7 +424,7 @@ export const trackShipment = async (awb) => {
     statusCode: orderDetails?.status || latestScan?.status_id || null,
     timestamp: orderDetails?.updated_at || latestScan?.created || latestScan?.created_at || null,
     location: orderDetails?.current_location || latestScan?.location || null,
-    trackingUrl: `https://tracker.shadowfax.in/#/track/${cleanAwb}`,
+    trackingUrl: `https://tracker.shadowfax.in/#/track/${cleanAwb}/Fwd`,
     scans,
     raw: data
   };

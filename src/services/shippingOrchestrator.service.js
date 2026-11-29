@@ -196,7 +196,7 @@ export const createShipmentForOrder = async (orderOrId, { forcedProvider = null,
 
         waybill = res.waybill;
         shadowfaxOrderId = res.shadowfaxOrderId || waybill;
-        trackingUrl = res.trackingUrl || `https://tracker.shadowfax.in/#/track/${waybill}`;
+        trackingUrl = res.trackingUrl || `https://tracker.shadowfax.in/#/track/${waybill}/Fwd`;
       } else if (provider === "DELHIVERY") {
         const cleanLocationName = `${ctx.pickup.name}_${String(ctx.pickup.pincode).trim()}`
           .toUpperCase()
