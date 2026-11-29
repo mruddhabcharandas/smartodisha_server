@@ -135,8 +135,8 @@ export const checkServiceability = async (pincode) => {
         return getFallbackServiceability(cleanPin, true);
       }
 
-      console.warn(`[Shadowfax] Serviceability API ${svcType} returned HTTP ${status}, using fallback`);
-      return getFallbackServiceability(cleanPin, true);
+      console.warn(`[Shadowfax] Serviceability API ${svcType} returned HTTP ${status}, trying next service type`);
+      continue;
     }
 
     if (anyRecognizedFailure) {
@@ -277,7 +277,7 @@ export const createShipment = async (shipmentData) => {
   }
 
   const isCod = String(shipmentData.payment_mode || "").toUpperCase() === "COD";
-  const weightGrams = Math.max(50, Math.round((Number(shipmentData.weight) || 0.5) * 1000));
+  const weightGrams = Math.max(50, Math.round((Number(shipmentData.weight) || DEFAULT_WEIGHT) * 1000));
 
   const parsePin = (val, fallback = 751001) => {
     const digits = String(val || "").replace(/\D/g, "").slice(0, 6);
