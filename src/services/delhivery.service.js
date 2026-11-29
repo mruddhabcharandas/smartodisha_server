@@ -152,7 +152,7 @@ const resolveDelhiveryCodCharge = (orderAmt, { codFeePercent, codFeeMin, codFeeM
   const minFee = typeof codFeeMin === "number" ? codFeeMin : 40;
   const maxFee = typeof codFeeMax === "number" ? codFeeMax : 100;
   const upper = Math.max(minFee, maxFee);
-  return Math.min(Math.max(Math.round(orderAmt * (pct / 100)), minFee), upper);
+  return Math.min(Math.max(Math.ceil(orderAmt * (pct / 100)), minFee), upper);
 };
 
 /**
@@ -209,15 +209,18 @@ export const calculateShippingCost = async ({
     // Check if order amount exceeds COD limit
     const exceedsCodLimit = orderAmt > codMaxLimit;
     
+    const roundedDeliveryCharge = Math.ceil(Math.max(0, finalDeliveryCharge));
+    const roundedCodCharge = Math.ceil(Math.max(0, codCharge));
+
     return {
-      deliveryCharge: Math.round(finalDeliveryCharge * 100) / 100,
-      codCharge: Math.round(codCharge * 100) / 100,
-      finalCharge: Math.round((finalDeliveryCharge + codCharge) * 100) / 100,
+      deliveryCharge: roundedDeliveryCharge,
+      codCharge: roundedCodCharge,
+      finalCharge: Math.ceil(roundedDeliveryCharge + roundedCodCharge),
       codAvailable: codAvailable && !exceedsCodLimit,
       codLimit: codMaxLimit,
       isFreeDelivery,
       selectedCourier: 'Delhivery',
-      baseAmt: baseRate,
+      baseAmt: Math.ceil(baseRate),
       weight: weightKg,
       exceedsCodLimit
     };
@@ -268,10 +271,13 @@ const getFallbackShippingCost = ({
   
   const exceedsCodLimit = orderAmt > codMaxLimit;
   
+  const roundedDeliveryCharge = Math.ceil(Math.max(0, finalDeliveryCharge));
+  const roundedCodCharge = Math.ceil(Math.max(0, codCharge));
+
   return {
-    deliveryCharge: Math.round(finalDeliveryCharge * 100) / 100,
-    codCharge: Math.round(codCharge * 100) / 100,
-    finalCharge: Math.round((finalDeliveryCharge + codCharge) * 100) / 100,
+    deliveryCharge: roundedDeliveryCharge,
+    codCharge: roundedCodCharge,
+    finalCharge: Math.ceil(roundedDeliveryCharge + roundedCodCharge),
     codAvailable: !exceedsCodLimit,
     codLimit: codMaxLimit,
     isFreeDelivery,

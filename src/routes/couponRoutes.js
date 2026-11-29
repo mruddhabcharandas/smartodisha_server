@@ -149,12 +149,14 @@ router.post("/validate", auth, async (req, res) => {
     discount = coupon.maxDiscount;
   }
   if (discount > amount) discount = amount;
+  discount = Math.floor(Math.max(0, discount));
+  const payable = Math.ceil(Math.max(0, amount - discount));
 
   res.json({
     valid: true,
     code: coupon.code,
     discount,
-    payable: amount - discount,
+    payable,
     type: coupon.type,
     value: coupon.value
   });
@@ -192,8 +194,9 @@ router.post("/validate", async (req, res) => {
   if (c.type === "PERCENT") discount = (amount * c.value) / 100;
   if (c.type === "FLAT") discount = c.value;
   if (discount > amount) discount = amount;
-  const payable = Number((amount - discount).toFixed(2));
-  res.json({ valid: true, code, discount: Number(discount.toFixed(2)), payable });
+  discount = Math.floor(Math.max(0, discount));
+  const payable = Math.ceil(Math.max(0, amount - discount));
+  res.json({ valid: true, code, discount, payable });
 });
 
 export default router;

@@ -130,8 +130,8 @@ const validateAndApplyCoupon = async (code, amount) => {
     discount = c.maxDiscount;
   }
   if (discount > amount) discount = amount;
-  discount = Number(discount.toFixed(2));
-  return { discount, finalAmount: Number((amount - discount).toFixed(2)), couponId: c._id };
+  discount = Math.floor(Math.max(0, discount));
+  return { discount, finalAmount: Math.ceil(Math.max(0, amount - discount)), couponId: c._id };
 };
 
 const tryCreateDelhiveryShipment = async (order) => {
@@ -508,10 +508,10 @@ router.post("/", auth, requireRole("customer"), async (req, res) => {
   // Apply store percentage markup to product prices inside the products array before totals and stock validation (ONLY price, NOT MRP!)
   for (const p of products) {
     const storePercentage = p.store?.storePercentage || 0;
-    p.price = Number((p.price * (1 + storePercentage / 100)).toFixed(2));
+    p.price = Math.round(p.price * (1 + storePercentage / 100));
     if (p.variants && p.variants.length > 0) {
       for (const v of p.variants) {
-        v.price = Number((v.price * (1 + storePercentage / 100)).toFixed(2));
+        v.price = Math.round(v.price * (1 + storePercentage / 100));
       }
     }
   }
@@ -674,10 +674,10 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
 
     for (const p of products) {
       const storePercentage = p.store?.storePercentage || 0;
-      p.price = Number((p.price * (1 + storePercentage / 100)).toFixed(2));
+      p.price = Math.round(p.price * (1 + storePercentage / 100));
       if (p.variants && p.variants.length > 0) {
         for (const v of p.variants) {
-          v.price = Number((v.price * (1 + storePercentage / 100)).toFixed(2));
+          v.price = Math.round(v.price * (1 + storePercentage / 100));
         }
       }
     }
@@ -717,8 +717,8 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
         freeDeliveryAbove
       });
 
-      shippingCost = shippingInfo.deliveryCharge;
-      codCharge = shippingInfo.codCharge;
+      shippingCost = Math.ceil(Math.max(0, Number(shippingInfo.deliveryCharge || 0)));
+      codCharge = Math.ceil(Math.max(0, Number(shippingInfo.codCharge || 0)));
       if (shippingInfo.codAdvancePercent !== undefined) advPct = Number(shippingInfo.codAdvancePercent);
     } catch (e) {
       console.error("Shipping calculation failed, using default:", e.message);
@@ -728,16 +728,20 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       shippingCost = isPrepaidFree ? 0 : 85;
       advPct = Number(settings?.codAdvancePercent ?? 10);
       const cfg = await getSystemRoutingConfig();
-      marketplaceFee = Number(cfg.marketplaceFee ?? 0);
+      marketplaceFee = Math.ceil(Math.max(0, Number(cfg.marketplaceFee ?? 0)));
       if (paymentMethod === "COD") {
         const activeChannel = cfg.deliverySequence[0] || "SHADOWFAX";
         codCharge = activeChannel === "SHADOWFAX"
-          ? Number(cfg.shadowfaxCodFee ?? 9)
-          : Math.min(Math.max(Math.round(totals.total * ((cfg.delhiveryCodFeePercent ?? 5) / 100)), cfg.delhiveryCodFeeMin ?? 40), cfg.delhiveryCodFeeMax ?? 100);
+          ? Math.ceil(Math.max(0, Number(cfg.shadowfaxCodFee ?? 9)))
+          : Math.min(Math.max(Math.ceil(totals.total * ((cfg.delhiveryCodFeePercent ?? 5) / 100)), cfg.delhiveryCodFeeMin ?? 40), cfg.delhiveryCodFeeMax ?? 100);
       }
     }
 
-    const totalPayable = Number((payableProductTotal + shippingCost + codCharge + marketplaceFee).toFixed(2));
+    const roundedProductTotal = Math.ceil(Math.max(0, Number(payableProductTotal || 0)));
+    const roundedMarketplaceFee = Math.ceil(Math.max(0, Number(marketplaceFee || 0)));
+    const roundedShippingCost = Math.ceil(Math.max(0, Number(shippingCost || 0)));
+    const roundedCodCharge = paymentMethod === "COD" ? Math.ceil(Math.max(0, Number(codCharge || 0))) : 0;
+    const totalPayable = Math.ceil(roundedProductTotal + roundedShippingCost + roundedCodCharge + roundedMarketplaceFee);
 
     const orderItems = totals.items.map((it) => {
       const p = products.find(x => x._id.toString() === it.product.toString());
@@ -814,10 +818,10 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       shippingAddress,
       items: orderItems,
       totalEstimate: totalPayable,
-      productTotal: payableProductTotal,
-      shippingCost: shippingCost || 0,
-      codCharge: isCod ? (codCharge || 0) : 0,
-      marketplaceFee: marketplaceFee || 0,
+      productTotal: roundedProductTotal,
+      shippingCost: roundedShippingCost,
+      codCharge: roundedCodCharge,
+      marketplaceFee: roundedMarketplaceFee,
       couponCode: couponCode?.toUpperCase() || "",
       couponDiscount: coupDiscount,
       status: "PENDING_PAYMENT",
@@ -847,10 +851,10 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       currency: gwResult.currency || "INR",
       amount: payableNow,
       totalAmount: totalPayable,
-      productTotal: payableProductTotal,
-      shippingCost,
-      codCharge: isCod ? codCharge : 0,
-      marketplaceFee,
+      productTotal: roundedProductTotal,
+      shippingCost: roundedShippingCost,
+      codCharge: roundedCodCharge,
+      marketplaceFee: roundedMarketplaceFee,
       codAdvancePercent: isCod ? advPct : 0,
       codDueAmount,
       paymentMethod: isCod ? "COD" : gwResult.gateway,
@@ -939,12 +943,12 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
 
       for (const p of products) {
         const storePercentage = p.store?.storePercentage || 0;
-        p.price = Number((p.price * (1 + storePercentage / 100)).toFixed(2));
-        if (p.mrp != null) p.mrp = Number((p.mrp * (1 + storePercentage / 100)).toFixed(2));
+        p.price = Math.round(p.price * (1 + storePercentage / 100));
+        if (p.mrp != null) p.mrp = Math.round(p.mrp * (1 + storePercentage / 100));
         if (p.variants && p.variants.length > 0) {
           for (const v of p.variants) {
-            v.price = Number((v.price * (1 + storePercentage / 100)).toFixed(2));
-            if (v.mrp != null) v.mrp = Number((v.mrp * (1 + storePercentage / 100)).toFixed(2));
+            v.price = Math.round(v.price * (1 + storePercentage / 100));
+            if (v.mrp != null) v.mrp = Math.round(v.mrp * (1 + storePercentage / 100));
           }
         }
       }
@@ -952,9 +956,11 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
       const totals = computeTotals(products, items);
       const { discount: coupDiscount, finalAmount: payableProductTotal } = await validateAndApplyCoupon(couponCode, totals.total);
       const cfg = await getSystemRoutingConfig();
-      const resolvedMarketplaceFee = marketplaceFee !== undefined ? Number(marketplaceFee) : Number(cfg.marketplaceFee ?? 0);
+      const resolvedMarketplaceFee = Math.ceil(Math.max(0, marketplaceFee !== undefined ? Number(marketplaceFee) : Number(cfg.marketplaceFee ?? 0)));
+      const resolvedShippingCost = Math.ceil(Math.max(0, Number(shippingCost || 0)));
+      const resolvedCodCharge = paymentMethod === "COD" ? Math.ceil(Math.max(0, Number(codCharge || 0))) : 0;
       const resolvedAdvPct = Number(codAdvancePercent ?? cfg.codAdvancePercent ?? 10);
-      const finalTotal = totalAmount || (payableProductTotal + (shippingCost || 0) + (codCharge || 0) + resolvedMarketplaceFee);
+      const finalTotal = Math.ceil(totalAmount || (Math.ceil(payableProductTotal) + resolvedShippingCost + resolvedCodCharge + resolvedMarketplaceFee));
       const adminRevenue = finalTotal - storeRevenue;
 
       const orderItems = totals.items.map((it) => {
@@ -998,9 +1004,9 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         shippingAddress,
         items: orderItems,
         totalEstimate: finalTotal,
-        productTotal: productTotal || payableProductTotal,
-        shippingCost: shippingCost || 0,
-        codCharge: codCharge || 0,
+        productTotal: Math.ceil(Number(productTotal || payableProductTotal)),
+        shippingCost: resolvedShippingCost,
+        codCharge: resolvedCodCharge,
         marketplaceFee: resolvedMarketplaceFee,
         couponCode: couponCode?.toUpperCase() || "",
         couponDiscount: coupDiscount,
@@ -1010,7 +1016,7 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         paymentStatus: "PENDING",
         cashfreeOrderId: cashfreeOrderId || "",
         razorpayOrderId: razorpayOrderId || "",
-        codDueAmount: paymentMethod === "COD" ? (codDueAmount || Math.round(finalTotal * dueFraction)) : 0,
+        codDueAmount: paymentMethod === "COD" ? Math.ceil(Number(codDueAmount ?? Math.max(0, finalTotal - Math.ceil(finalTotal * (resolvedAdvPct / 100))))) : 0,
         codAdvancePercent: paymentMethod === "COD" ? resolvedAdvPct : 0,
         notes: notes || "",
         store: store?._id || null,

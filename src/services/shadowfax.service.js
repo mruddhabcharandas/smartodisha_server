@@ -251,15 +251,19 @@ export const calculateShippingCost = async ({
   const codCharge = payment === "cod" ? Math.max(0, configuredCodFee) : 0;
   const exceedsCodLimit = orderAmt > codMaxLimit;
 
+  const roundedDeliveryCharge = Math.ceil(Math.max(0, finalDeliveryCharge));
+  const roundedCodCharge = Math.ceil(Math.max(0, codCharge));
+  const roundedBaseAmt = Math.ceil(Math.max(0, rate ? rate.total : shippingCharge));
+
   return {
-    deliveryCharge: Math.round(finalDeliveryCharge * 100) / 100,
-    codCharge: Math.round(codCharge * 100) / 100,
-    finalCharge: Math.round((finalDeliveryCharge + codCharge) * 100) / 100,
+    deliveryCharge: roundedDeliveryCharge,
+    codCharge: roundedCodCharge,
+    finalCharge: Math.ceil(roundedDeliveryCharge + roundedCodCharge),
     codAvailable: codAvailable && !exceedsCodLimit,
     codLimit: codMaxLimit,
     isFreeDelivery,
     selectedCourier: "Shadowfax",
-    baseAmt: rate ? rate.total : shippingCharge,
+    baseAmt: roundedBaseAmt,
     zone: rate?.zone ?? null,
     weight: weightKg,
     exceedsCodLimit
