@@ -479,14 +479,8 @@ export const confirmAndFinalizeOrder = async (order, paymentIdOrMeta, cashfreeSi
     console.error("Email notifications failed on finalize:", err);
   }
 
-  // Auto-create shipment using Admin-configured courier priority (Shadowfax / Delhivery)
-  try {
-    const { createShipmentForOrder } = await import("../services/shippingOrchestrator.service.js");
-    await createShipmentForOrder(order, { actorRole: "system" });
-  } catch (err) {
-    console.error("Courier shipment auto-create failed on finalize:", err.message || err);
-  }
-
+  // Shipment is NOT auto-created on finalization (Shadowfax / Delhivery).
+  // The seller marks the order Packed and creates the shipment manually, same as Delhivery.
   await order.save();
   return order;
 };
