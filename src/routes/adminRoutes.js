@@ -433,7 +433,8 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
       shadowfaxCodFee,
       delhiveryCodFeePercent,
       delhiveryCodFeeMin,
-      delhiveryCodFeeMax
+      delhiveryCodFeeMax,
+      marketplaceFee
     } = req.body;
 
     let settings = await SystemSetting.findOne();
@@ -541,6 +542,13 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
         return res.status(400).json({ error: "delhiveryCodFeeMax must be >= 0" });
       }
       settings.delhiveryCodFeeMax = val;
+    }
+    if (marketplaceFee !== undefined) {
+      const val = Number(marketplaceFee);
+      if (isNaN(val) || val < 0) {
+        return res.status(400).json({ error: "marketplaceFee must be >= 0" });
+      }
+      settings.marketplaceFee = val;
     }
 
     await settings.save();

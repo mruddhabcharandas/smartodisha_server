@@ -38,7 +38,10 @@ const systemSettingSchema = new mongoose.Schema(
     shadowfaxCodFee: { type: Number, default: 9, min: 0 },
     delhiveryCodFeePercent: { type: Number, default: 5, min: 0, max: 100 },
     delhiveryCodFeeMin: { type: Number, default: 40, min: 0 },
-    delhiveryCodFeeMax: { type: Number, default: 100, min: 0 }
+    delhiveryCodFeeMax: { type: Number, default: 100, min: 0 },
+
+    // Marketplace handling fee (flat, applied to every order) — Admin-managed
+    marketplaceFee: { type: Number, default: 0, min: 0 }
   },
   { timestamps: true }
 );

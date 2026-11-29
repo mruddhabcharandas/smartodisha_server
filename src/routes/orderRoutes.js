@@ -690,6 +690,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
     let codCharge = 0;
     let totalWeightGrams = 0;
     let advPct = 10;
+    let marketplaceFee = 0;
     try {
       for (const it of items) {
         const p = products.find(x => x._id.toString() === it.productId.toString());
@@ -703,6 +704,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       const freeDeliveryAbove = settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999);
       const cfg = await getSystemRoutingConfig();
       advPct = Number(cfg.codAdvancePercent ?? settings?.codAdvancePercent ?? 10);
+      marketplaceFee = Number(cfg.marketplaceFee ?? 0);
 
       const shippingInfo = await calculateShippingCost({
         origin,
@@ -723,8 +725,9 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       const isPrepaidFree = totals.total >= freeDeliveryAbove && paymentMethod !== "COD";
       shippingCost = isPrepaidFree ? 0 : 85;
       advPct = Number(settings?.codAdvancePercent ?? 10);
+      const cfg = await getSystemRoutingConfig();
+      marketplaceFee = Number(cfg.marketplaceFee ?? 0);
       if (paymentMethod === "COD") {
-        const cfg = await getSystemRoutingConfig();
         const activeChannel = cfg.deliverySequence[0] || "SHADOWFAX";
         codCharge = activeChannel === "SHADOWFAX"
           ? Number(cfg.shadowfaxCodFee ?? 9)
@@ -732,7 +735,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       }
     }
 
-    const totalPayable = Number((payableProductTotal + shippingCost + codCharge).toFixed(2));
+    const totalPayable = Number((payableProductTotal + shippingCost + codCharge + marketplaceFee).toFixed(2));
 
     const orderItems = totals.items.map((it) => {
       const p = products.find(x => x._id.toString() === it.product.toString());
@@ -843,6 +846,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       productTotal: payableProductTotal,
       shippingCost,
       codCharge: isCod ? codCharge : 0,
+      marketplaceFee,
       codDueAmount,
       paymentMethod: isCod ? "COD" : gwResult.gateway,
       customerPrefill: { name: nameVal, email: emailVal, contact: cleanPhone }

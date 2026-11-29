@@ -78,6 +78,7 @@ export const getSystemRoutingConfig = async () => {
     delhiveryCodFeePercent: settings?.delhiveryCodFeePercent ?? 5,
     delhiveryCodFeeMin: settings?.delhiveryCodFeeMin ?? 40,
     delhiveryCodFeeMax: settings?.delhiveryCodFeeMax ?? 100,
+    marketplaceFee: settings?.marketplaceFee ?? 0,
     adminEnabledPaymentGateways,
     paymentSequence,
     adminEnabledDeliveryChannels,
