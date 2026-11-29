@@ -6,6 +6,7 @@ import AuditLog from "../models/AuditLog.js";
 import { notifyAdmin } from "../lib/socket.js";
 import { sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
 import { getSystemRoutingConfig } from "./gatewayConfig.service.js";
+import { resolveOrderTrackingInfo } from "../lib/shipping.js";
 import * as delhivery from "./delhivery.service.js";
 import * as shadowfax from "./shadowfax.service.js";
 import { generateDelhiveryPdfLabel } from "../lib/delhiveryPdfGenerator.js";
@@ -14,7 +15,7 @@ import { generateShadowfaxPdfLabel } from "../lib/shadowfaxPdfGenerator.js";
 /**
  * Resolves pickup and customer delivery address + items/weight for an order
  */
-const buildOrderShipmentContext = async (order) => {
+const buildOrderShipmentContext = async (order, codAdvancePercentDefault = 10) => {
   const productIds = (order.items || []).map((it) => it.product);
   const products = await Product.find({ _id: { $in: productIds } });
   const storeId = order.store || products[0]?.store;
@@ -84,8 +85,10 @@ const buildOrderShipmentContext = async (order) => {
   const isCod = order.paymentMethod === "COD";
   const codDue = Number(order.codDueAmount || 0);
   const totalEst = Number(order.totalEstimate || 0);
+  const advPct = Number(order.codAdvancePercent ?? codAdvancePercentDefault ?? 10);
+  const dueFraction = Math.max(0, 1 - advPct / 100);
   const codAmount = isCod
-    ? Math.max(1, codDue > 0 ? codDue : totalEst > 0 ? Math.round(totalEst * 0.85) : 1)
+    ? Math.max(1, codDue > 0 ? codDue : totalEst > 0 ? Math.round(totalEst * dueFraction) : 1)
     : 0;
   const finalTotalAmount = Math.max(1, totalEst > 0 ? totalEst : codAmount || 1);
 
@@ -121,13 +124,13 @@ export const createShipmentForOrder = async (orderOrId, { forcedProvider = null,
   if (!order) throw new Error("order_not_found");
 
   // Idempotency: return existing shipment if waybill already present
-  const existingWaybill = order.shipping?.waybill || order.delhiveryWaybill || order.shadowfaxAwb;
-  if (existingWaybill) {
+  const existingInfo = resolveOrderTrackingInfo(order);
+  if (existingInfo.waybill) {
     return {
       alreadyExists: true,
-      provider: order.shipping?.provider || (order.shadowfaxAwb ? "SHADOWFAX" : "DELHIVERY"),
-      waybill: existingWaybill,
-      trackingUrl: order.shipping?.trackingUrl || "",
+      provider: existingInfo.provider,
+      waybill: existingInfo.waybill,
+      trackingUrl: existingInfo.trackingUrl,
       order
     };
   }
@@ -147,7 +150,7 @@ export const createShipmentForOrder = async (orderOrId, { forcedProvider = null,
     throw new Error("no_delivery_channel_enabled");
   }
 
-  const ctx = await buildOrderShipmentContext(order);
+  const ctx = await buildOrderShipmentContext(order, cfg.codAdvancePercent);
   if (!ctx.addr?.pincode || !ctx.addr?.line1) {
     throw new Error("missing_shipping_address");
   }
@@ -334,22 +337,22 @@ export const createShipmentForOrder = async (orderOrId, { forcedProvider = null,
  * Always tracks an order on the exact platform it was shipped with (order.shipping.provider).
  */
 export const trackOrderShipment = async (order) => {
-  const provider =
-    order.shipping?.provider ||
-    (order.shadowfaxAwb ? "SHADOWFAX" : "DELHIVERY");
-  const waybill =
-    order.shipping?.waybill ||
-    (provider === "SHADOWFAX" ? order.shadowfaxAwb : order.delhiveryWaybill);
+  const { provider, waybill, trackingUrl } = resolveOrderTrackingInfo(order);
 
   if (!waybill) return null;
 
   if (provider === "SHADOWFAX") {
-    return await shadowfax.trackShipment(waybill);
+    const res = await shadowfax.trackShipment(waybill);
+    return {
+      provider: "SHADOWFAX",
+      trackingUrl,
+      ...res
+    };
   }
   const res = await delhivery.trackShipment(waybill);
   return {
     provider: "DELHIVERY",
-    trackingUrl: `https://www.delhivery.com/track/package/${waybill}`,
+    trackingUrl,
     ...res
   };
 };

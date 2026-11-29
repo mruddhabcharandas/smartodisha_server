@@ -428,7 +428,12 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
       delhiveryEnabled,
       shadowfaxEnabled,
       primaryDeliveryChannel,
-      autoFallbackDelivery
+      autoFallbackDelivery,
+      codAdvancePercent,
+      shadowfaxCodFee,
+      delhiveryCodFeePercent,
+      delhiveryCodFeeMin,
+      delhiveryCodFeeMax
     } = req.body;
 
     let settings = await SystemSetting.findOne();
@@ -501,6 +506,42 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
     }
 
     if (autoFallbackDelivery !== undefined) settings.autoFallbackDelivery = Boolean(autoFallbackDelivery);
+
+    if (codAdvancePercent !== undefined) {
+      const val = Number(codAdvancePercent);
+      if (isNaN(val) || val < 0 || val > 100) {
+        return res.status(400).json({ error: "codAdvancePercent must be between 0 and 100" });
+      }
+      settings.codAdvancePercent = val;
+    }
+    if (shadowfaxCodFee !== undefined) {
+      const val = Number(shadowfaxCodFee);
+      if (isNaN(val) || val < 0) {
+        return res.status(400).json({ error: "shadowfaxCodFee must be >= 0" });
+      }
+      settings.shadowfaxCodFee = val;
+    }
+    if (delhiveryCodFeePercent !== undefined) {
+      const val = Number(delhiveryCodFeePercent);
+      if (isNaN(val) || val < 0 || val > 100) {
+        return res.status(400).json({ error: "delhiveryCodFeePercent must be between 0 and 100" });
+      }
+      settings.delhiveryCodFeePercent = val;
+    }
+    if (delhiveryCodFeeMin !== undefined) {
+      const val = Number(delhiveryCodFeeMin);
+      if (isNaN(val) || val < 0) {
+        return res.status(400).json({ error: "delhiveryCodFeeMin must be >= 0" });
+      }
+      settings.delhiveryCodFeeMin = val;
+    }
+    if (delhiveryCodFeeMax !== undefined) {
+      const val = Number(delhiveryCodFeeMax);
+      if (isNaN(val) || val < 0) {
+        return res.status(400).json({ error: "delhiveryCodFeeMax must be >= 0" });
+      }
+      settings.delhiveryCodFeeMax = val;
+    }
 
     await settings.save();
 

@@ -255,7 +255,7 @@ router.get('/admin/all', auth, requireRole(['admin', 'staff']), async (req, res)
       .populate('customer', 'name email phone createdAt')
       .populate({
         path: 'order',
-        select: 'orderNumber totalEstimate items shippingAddress paymentMethod paymentStatus status codDueAmount delhiveryTracking createdAt'
+        select: 'orderNumber totalEstimate items shippingAddress paymentMethod paymentStatus status codDueAmount shipping delhiveryWaybill shadowfaxAwb delhiveryTracking createdAt'
       })
       .populate('assignedTo', 'name email')
       .sort({ createdAt: -1 });

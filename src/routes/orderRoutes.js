@@ -22,6 +22,7 @@ import { notifyAdmin } from "../lib/socket.js";
 import SellerTransaction from "../models/SellerTransaction.js";
 
 import { getStoreShippingConfig, calculateShippingCost } from "../lib/shipping.js";
+import { getSystemRoutingConfig } from "../services/gatewayConfig.service.js";
 import { deductOrderStock, restoreOrderStock } from "../lib/inventory.js";
 
 const router = express.Router();
@@ -688,6 +689,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
     let shippingCost = 0;
     let codCharge = 0;
     let totalWeightGrams = 0;
+    let advPct = 10;
     try {
       for (const it of items) {
         const p = products.find(x => x._id.toString() === it.productId.toString());
@@ -699,6 +701,8 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       const dest = deliveryAddress?.pincode || defaultAddr?.pincode || cust.kyc?.pincode;
       const settings = await SystemSetting.findOne();
       const freeDeliveryAbove = settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999);
+      const cfg = await getSystemRoutingConfig();
+      advPct = Number(cfg.codAdvancePercent ?? settings?.codAdvancePercent ?? 10);
 
       const shippingInfo = await calculateShippingCost({
         origin,
@@ -711,14 +715,20 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
 
       shippingCost = shippingInfo.deliveryCharge;
       codCharge = shippingInfo.codCharge;
+      if (shippingInfo.codAdvancePercent !== undefined) advPct = Number(shippingInfo.codAdvancePercent);
     } catch (e) {
       console.error("Shipping calculation failed, using default:", e.message);
       const settings = await SystemSetting.findOne();
       const freeDeliveryAbove = settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999);
       const isPrepaidFree = totals.total >= freeDeliveryAbove && paymentMethod !== "COD";
       shippingCost = isPrepaidFree ? 0 : 85;
+      advPct = Number(settings?.codAdvancePercent ?? 10);
       if (paymentMethod === "COD") {
-        codCharge = Math.min(Math.max(Math.round(totals.total * 0.05), 40), 100);
+        const cfg = await getSystemRoutingConfig();
+        const activeChannel = cfg.deliverySequence[0] || "SHADOWFAX";
+        codCharge = activeChannel === "SHADOWFAX"
+          ? Number(cfg.shadowfaxCodFee ?? 9)
+          : Math.min(Math.max(Math.round(totals.total * ((cfg.delhiveryCodFeePercent ?? 5) / 100)), cfg.delhiveryCodFeeMin ?? 40), cfg.delhiveryCodFeeMax ?? 100);
       }
     }
 
@@ -775,7 +785,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
     const adminRevenue = Number((totalPayable - storeRevenue).toFixed(2));
 
     const isCod = paymentMethod === "COD";
-    const payableNow = isCod ? Math.ceil(totalPayable * 0.15) : totalPayable;
+    const payableNow = isCod ? Math.ceil(totalPayable * (advPct / 100)) : totalPayable;
     const codDueAmount = isCod ? totalPayable - payableNow : 0;
 
     const { initiatePaymentOrder } = await import("../services/paymentGateway.service.js");
@@ -2059,8 +2069,15 @@ router.post("/:id/repay", auth, requireRole("customer"), async (req, res) => {
       return res.status(403).json({ error: "forbidden" });
     }
 
+    let advPct = 10;
+    try {
+      const cfg = await getSystemRoutingConfig();
+      advPct = Number(cfg.codAdvancePercent ?? 10);
+    } catch {
+      advPct = 10;
+    }
     const payableNow = order.paymentMethod === "COD"
-      ? Math.ceil((order.totalEstimate || 0) * 0.15)
+      ? Math.ceil((order.totalEstimate || 0) * (advPct / 100))
       : order.totalEstimate;
 
     const { initiatePaymentOrder } = await import("../services/paymentGateway.service.js");

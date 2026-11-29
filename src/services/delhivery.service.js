@@ -147,10 +147,28 @@ const getFallbackServiceability = (pincode, available = true) => ({
   eta: available ? 3 : null
 });
 
+const resolveDelhiveryCodCharge = (orderAmt, { codFeePercent, codFeeMin, codFeeMax } = {}) => {
+  const pct = typeof codFeePercent === "number" ? codFeePercent : 5;
+  const minFee = typeof codFeeMin === "number" ? codFeeMin : 40;
+  const maxFee = typeof codFeeMax === "number" ? codFeeMax : 100;
+  const upper = Math.max(minFee, maxFee);
+  return Math.min(Math.max(Math.round(orderAmt * (pct / 100)), minFee), upper);
+};
+
 /**
  * Calculate shipping cost
  */
-export const calculateShippingCost = async ({ origin, destination, weight, orderAmount, paymentMethod, freeDeliveryAbove }) => {
+export const calculateShippingCost = async ({
+  origin,
+  destination,
+  weight,
+  orderAmount,
+  paymentMethod,
+  freeDeliveryAbove,
+  codFeePercent,
+  codFeeMin,
+  codFeeMax
+}) => {
   try {
     // Validate inputs
     const weightKg = Math.max(DEFAULT_WEIGHT, parseFloat(weight) || DEFAULT_WEIGHT);
@@ -182,10 +200,10 @@ export const calculateShippingCost = async ({ origin, destination, weight, order
     const isFreeDelivery = payment !== 'cod' && orderAmt >= freeDeliveryAboveVal;
     const finalDeliveryCharge = isFreeDelivery ? 0 : shippingCharge;
     
-    // COD charge: 5% or min ₹40, max ₹100
+    // Admin-configurable Delhivery COD charge (default: 5%, min ₹40, max ₹100)
     let codCharge = 0;
     if (payment === 'cod') {
-      codCharge = Math.min(Math.max(Math.round(orderAmt * 0.05), 40), 100);
+      codCharge = resolveDelhiveryCodCharge(orderAmt, { codFeePercent, codFeeMin, codFeeMax });
     }
     
     // Check if order amount exceeds COD limit
@@ -205,14 +223,30 @@ export const calculateShippingCost = async ({ origin, destination, weight, order
     };
   } catch (error) {
     console.error("Delhivery shipping calculation failed, using fallback:", error);
-    return getFallbackShippingCost({ weight, orderAmount, paymentMethod, freeDeliveryAbove });
+    return getFallbackShippingCost({
+      weight,
+      orderAmount,
+      paymentMethod,
+      freeDeliveryAbove,
+      codFeePercent,
+      codFeeMin,
+      codFeeMax
+    });
   }
 };
 
 /**
  * Get fallback shipping cost
  */
-const getFallbackShippingCost = ({ weight, orderAmount, paymentMethod, freeDeliveryAbove }) => {
+const getFallbackShippingCost = ({
+  weight,
+  orderAmount,
+  paymentMethod,
+  freeDeliveryAbove,
+  codFeePercent,
+  codFeeMin,
+  codFeeMax
+}) => {
   const weightKg = Math.max(DEFAULT_WEIGHT, parseFloat(weight) || DEFAULT_WEIGHT);
   const orderAmt = parseFloat(orderAmount) || 0;
   const payment = String(paymentMethod || "").toLowerCase();
@@ -229,7 +263,7 @@ const getFallbackShippingCost = ({ weight, orderAmount, paymentMethod, freeDeliv
   const finalDeliveryCharge = isFreeDelivery ? 0 : shippingCharge;
   
   const codCharge = payment === 'cod' 
-    ? Math.min(Math.max(Math.round(orderAmt * 0.05), 40), 100) 
+    ? resolveDelhiveryCodCharge(orderAmt, { codFeePercent, codFeeMin, codFeeMax })
     : 0;
   
   const exceedsCodLimit = orderAmt > codMaxLimit;

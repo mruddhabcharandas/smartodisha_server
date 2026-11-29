@@ -31,7 +31,14 @@ const systemSettingSchema = new mongoose.Schema(
       enum: ["DELHIVERY", "SHADOWFAX"],
       default: () => (String(process.env.ACTIVE_DELIVERY_PARTNER || "").toUpperCase() === "DELHIVERY" ? "DELHIVERY" : "SHADOWFAX")
     },
-    autoFallbackDelivery: { type: Boolean, default: true }
+    autoFallbackDelivery: { type: Boolean, default: true },
+
+    // Cash on Delivery (COD) Fee & Advance Collection Settings (Admin-managed)
+    codAdvancePercent: { type: Number, default: 10, min: 0, max: 100 },
+    shadowfaxCodFee: { type: Number, default: 9, min: 0 },
+    delhiveryCodFeePercent: { type: Number, default: 5, min: 0, max: 100 },
+    delhiveryCodFeeMin: { type: Number, default: 40, min: 0 },
+    delhiveryCodFeeMax: { type: Number, default: 100, min: 0 }
   },
   { timestamps: true }
 );

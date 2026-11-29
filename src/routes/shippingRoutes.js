@@ -44,17 +44,20 @@ router.get("/check-pincode", async (req, res) => {
 
     const serviceability = await checkChannelServiceability(pincode);
     const codLimit = Number(process.env.COD_MAX_LIMIT || 20000);
+    const provider = serviceability.provider || cfg.deliverySequence[0] || "SHADOWFAX";
+    const rate = Number(provider === "SHADOWFAX" ? (process.env.SHADOWFAX_BASE_RATE || 85) : (process.env.DELHIVERY_BASE_RATE || 85));
     const result = {
       pincode,
       delivery_available: serviceability.delivery_available,
       cod_available: serviceability.cod_available && orderAmount <= codLimit,
       cod_limit: codLimit,
+      cod_advance_percent: cfg.codAdvancePercent ?? 10,
       eta: serviceability.eta || 3,
       etaStart: new Date(Date.now() + (serviceability.eta || 3) * 24 * 60 * 60 * 1000).toISOString(),
       etaEnd: new Date(Date.now() + ((serviceability.eta || 3) + 2) * 24 * 60 * 60 * 1000).toISOString(),
-      rate: Number(process.env.DELHIVERY_BASE_RATE || 85),
-      selected_courier: serviceability.selected_courier || "Shadowfax",
-      provider: serviceability.provider || "SHADOWFAX"
+      rate,
+      selected_courier: serviceability.selected_courier || (provider === "SHADOWFAX" ? "Shadowfax" : "Delhivery"),
+      provider
     };
 
     _putCache(cacheKey, result, 6 * 60 * 60 * 1000);
@@ -69,6 +72,7 @@ router.get("/check-pincode", async (req, res) => {
       delivery_available: false,
       cod_available: false,
       cod_limit: codLimit,
+      cod_advance_percent: 10,
       eta: 3,
       etaStart: addDays(now, 3).toISOString(),
       etaEnd: addDays(now, 5).toISOString(),
@@ -118,6 +122,7 @@ router.post("/calculate", async (req, res) => {
       free_delivery_above: freeDeliveryAbove,
       cod_available: shippingInfo.codAvailable,
       cod_charge: shippingInfo.codCharge,
+      cod_advance_percent: shippingInfo.codAdvancePercent ?? 10,
       selected_courier: shippingInfo.selectedCourier,
       provider: shippingInfo.provider
     });
@@ -151,6 +156,7 @@ router.post("/calculate", async (req, res) => {
       free_delivery_above: freeDeliveryAbove,
       cod_available: fallbackShippingInfo.codAvailable,
       cod_charge: fallbackShippingInfo.codCharge,
+      cod_advance_percent: fallbackShippingInfo.codAdvancePercent ?? 10,
       selected_courier: fallbackShippingInfo.selectedCourier,
       provider: fallbackShippingInfo.provider
     });
@@ -297,8 +303,10 @@ router.post("/delhivery/create", auth, requirePermission("orders"), async (req, 
     const isCod = order.paymentMethod === 'COD';
     const codDue = Number(order.codDueAmount || 0);
     const totalEst = Number(order.totalEstimate || 0);
+    const advPct = Number(order.codAdvancePercent ?? 10);
+    const dueFraction = Math.max(0, 1 - advPct / 100);
     const codAmount = isCod
-      ? Math.max(1, codDue > 0 ? codDue : (totalEst > 0 ? Math.round(totalEst * 0.85) : 1))
+      ? Math.max(1, codDue > 0 ? codDue : (totalEst > 0 ? Math.round(totalEst * dueFraction) : 1))
       : 0;
     const finalTotalAmount = Math.max(1, totalEst > 0 ? totalEst : (codAmount || 1));
 

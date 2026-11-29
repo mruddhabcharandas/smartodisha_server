@@ -1,4 +1,5 @@
 import axios from "axios";
+import { resolveOrderTrackingInfo } from "./shipping.js";
 
 // In-memory cache for Zoho OAuth token and account details
 let cachedZoho = {
@@ -715,8 +716,12 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
 
   const orderNum = order.orderNumber || String(order._id).slice(-8).toUpperCase();
   const customerName = order.customer?.name || "Customer";
-  const waybill = order.shipping?.waybill || order.delhiveryWaybill || "";
-  const trackingUrl = order.shipping?.trackingUrl || (waybill ? `https://www.delhivery.com/track/package/${waybill}` : "");
+  const trackingInfo = resolveOrderTrackingInfo(order);
+  const waybill = trackingInfo.waybill;
+  const trackingUrl = trackingInfo.trackingUrl;
+  const courierBrand = trackingInfo.provider === "SHADOWFAX" ? "Shadowfax Express" : "Delhivery Express";
+  const courierBadge = trackingInfo.provider === "SHADOWFAX" ? "SHADOWFAX EXPRESS" : "DELHIVERY B2C EXPRESS";
+  const courierExec = trackingInfo.provider === "SHADOWFAX" ? "Shadowfax" : "Delhivery";
 
   let badgeText = "ORDER UPDATE";
   let badgeColor = "#4f46e5";

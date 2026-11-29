@@ -318,7 +318,7 @@ router.post("/shadowfax", async (req, res) => {
       if (!item) continue;
       const awb = item.awb_number || item.waybill || item.awb || item.sfx_order_id;
       const orderRef = item.client_order_id || item.order_id || item.orderNumber;
-      const rawStatus = item.status || item.current_status || item.order_status || item.event_type || "";
+      const rawStatus = item.status || item.status_id || item.current_status || item.order_status || item.event_type || "";
 
       if (!awb && !orderRef) continue;
 
@@ -338,8 +338,8 @@ router.post("/shadowfax", async (req, res) => {
         const syncRes = await updateOrderWithCourierStatus(order, rawStatus, {
           provider: "SHADOWFAX",
           waybill: awb || order.shipping?.waybill,
-          location: item.location || item.city || "",
-          timestamp: item.updated_at || item.timestamp
+          location: item.current_location || item.location || item.city || "",
+          timestamp: item.last_updated || item.updated_at || item.timestamp
         });
         if (syncRes.hasChanged) updatedCount++;
       }

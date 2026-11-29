@@ -71,6 +71,36 @@ export const checkChannelServiceability = async (pincode) => {
   };
 };
 
+// Resolve courier provider, waybill, and exact courier tracking portal URL for an order
+export const resolveOrderTrackingInfo = (order) => {
+  const providerRaw = String(
+    order?.shipping?.provider ||
+    (order?.shadowfaxAwb ? "SHADOWFAX" : order?.delhiveryWaybill ? "DELHIVERY" : "")
+  ).toUpperCase();
+  const isShadowfax = providerRaw === "SHADOWFAX";
+  const waybill =
+    order?.shipping?.waybill ||
+    (isShadowfax ? order?.shadowfaxAwb : order?.delhiveryWaybill) ||
+    order?.delhiveryTracking?.waybill ||
+    "";
+  const defaultUrl = waybill
+    ? (isShadowfax
+        ? `https://tracker.shadowfax.in/#/track/${waybill}`
+        : `https://www.delhivery.com/track/package/${waybill}`)
+    : "";
+  const savedUrl = String(order?.shipping?.trackingUrl || "").trim();
+  const urlMatchesProvider =
+    Boolean(savedUrl) &&
+    (isShadowfax ? savedUrl.toLowerCase().includes("shadowfax") : savedUrl.toLowerCase().includes("delhivery"));
+
+  return {
+    provider: isShadowfax ? "SHADOWFAX" : "DELHIVERY",
+    providerLabel: isShadowfax ? "Shadowfax Express" : "Delhivery Express",
+    waybill,
+    trackingUrl: urlMatchesProvider ? savedUrl : defaultUrl
+  };
+};
+
 // Main shared shipping calculation function
 export const calculateShippingCost = async ({
   origin,
@@ -100,7 +130,8 @@ export const calculateShippingCost = async ({
   const pm = paymentMethod === "COD" ? "cod" : "prepaid";
 
   const cfg = await getSystemRoutingConfig();
-  const primaryChannel = cfg.deliverySequence[0] || "DELHIVERY";
+  const primaryChannel = cfg.deliverySequence[0] || "SHADOWFAX";
+  const resolvedFreeAbove = typeof freeDeliveryAbove === "number" ? freeDeliveryAbove : cfg.freeDeliveryAbove;
 
   for (const channel of cfg.deliverySequence) {
     try {
@@ -111,7 +142,8 @@ export const calculateShippingCost = async ({
             weight: weightKg,
             orderAmount,
             paymentMethod: pm,
-            freeDeliveryAbove
+            freeDeliveryAbove: resolvedFreeAbove,
+            shadowfaxCodFee: cfg.shadowfaxCodFee
           })
         : await delhivery.calculateShippingCost({
             origin,
@@ -119,13 +151,17 @@ export const calculateShippingCost = async ({
             weight: weightKg,
             orderAmount,
             paymentMethod: pm,
-            freeDeliveryAbove
+            freeDeliveryAbove: resolvedFreeAbove,
+            codFeePercent: cfg.delhiveryCodFeePercent,
+            codFeeMin: cfg.delhiveryCodFeeMin,
+            codFeeMax: cfg.delhiveryCodFeeMax
           });
 
       if (res) {
         return {
           ...res,
-          provider: channel
+          provider: channel,
+          codAdvancePercent: cfg.codAdvancePercent
         };
       }
     } catch (err) {
@@ -133,12 +169,22 @@ export const calculateShippingCost = async ({
     }
   }
 
-  return await (primaryChannel === "SHADOWFAX" ? shadowfax : delhivery).calculateShippingCost({
+  const fallbackRes = await (primaryChannel === "SHADOWFAX" ? shadowfax : delhivery).calculateShippingCost({
     origin,
     destination: dest,
     weight: weightKg,
     orderAmount,
     paymentMethod: pm,
-    freeDeliveryAbove
+    freeDeliveryAbove: resolvedFreeAbove,
+    shadowfaxCodFee: cfg.shadowfaxCodFee,
+    codFeePercent: cfg.delhiveryCodFeePercent,
+    codFeeMin: cfg.delhiveryCodFeeMin,
+    codFeeMax: cfg.delhiveryCodFeeMax
   });
+
+  return {
+    ...fallbackRes,
+    provider: primaryChannel,
+    codAdvancePercent: cfg.codAdvancePercent
+  };
 };

@@ -207,8 +207,13 @@ router.get("/settings", async (req, res) => {
     const routing = await getSystemRoutingConfig();
     res.json({
       freeDeliveryAbove: routing.freeDeliveryAbove,
-      activeDeliveryChannel: routing.deliverySequence[0] || "DELHIVERY",
-      easySplitEnabled: routing.easySplitEnabled
+      activeDeliveryChannel: routing.deliverySequence[0] || "SHADOWFAX",
+      easySplitEnabled: routing.easySplitEnabled,
+      codAdvancePercent: routing.codAdvancePercent,
+      shadowfaxCodFee: routing.shadowfaxCodFee,
+      delhiveryCodFeePercent: routing.delhiveryCodFeePercent,
+      delhiveryCodFeeMin: routing.delhiveryCodFeeMin,
+      delhiveryCodFeeMax: routing.delhiveryCodFeeMax
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch settings" });

@@ -61,6 +61,7 @@ const orderSchema = new mongoose.Schema(
       error: { type: String, default: "" }
     },
     codDueAmount: { type: Number, default: 0 },
+    codAdvancePercent: { type: Number, default: 10 },
     status: { 
       type: String, 
       enum: [
