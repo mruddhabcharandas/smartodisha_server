@@ -1080,7 +1080,7 @@ router.get("/dashboard", protect, async (req, res) => {
 // Store products CRUD
 router.post("/products", protect, async (req, res) => {
   try {
-    const { name, price, categoryId, subCategoryId, images, stock, weight, length, width, height, gst, description, highlights, specifications, bulkDiscountQuantity, bulkDiscountPriceReduction, mrp, bulkTiers, variants, brandId, minOrderQty, section, hsnCode, sku, packSize } = req.body || {};
+    const { name, price, categoryId, subCategoryId, images, stock, weight, length, width, height, gst, description, highlights, specifications, bulkDiscountQuantity, bulkDiscountPriceReduction, mrp, bulkTiers, variants, brandId, minOrderQty, section, hsnCode, sku, packSize, variantDisplayType } = req.body || {};
     if (!name || price == null || stock == null || !categoryId) return res.status(400).json({ error: "missing_fields" });
     
     if (brandId && !mongoose.isValidObjectId(brandId)) return res.status(400).json({ error: "invalid_brand" });
@@ -1143,6 +1143,7 @@ router.post("/products", protect, async (req, res) => {
       section: section ? String(section).trim() : "",
       minOrderQty: Number(minOrderQty || 0),
       packSize: Number(packSize || 1),
+      variantDisplayType: variantDisplayType === "matrix" ? "matrix" : "selector",
       highlights: Array.isArray(highlights) ? highlights.map(h => String(h || '').trim()).filter(Boolean).slice(0, 12) : [],
       specifications: normalizeSpecifications(specifications),
       bulkDiscountQuantity: Number(bulkDiscountQuantity || 0),
@@ -1153,7 +1154,7 @@ router.post("/products", protect, async (req, res) => {
             .filter(t => Number.isFinite(t.quantity) && t.quantity > 0 && Number.isFinite(t.priceReduction) && t.priceReduction >= 0)
             .sort((a,b) => a.quantity - b.quantity)
         : [],
-      attributes: Array.isArray(req.body.attributes) ? req.body.attributes.map(a => String(a || '').trim().toLowerCase()).filter(Boolean) : [],
+      attributes: Array.isArray(req.body.attributes) ? req.body.attributes.map(a => String(a || '').trim()).filter(Boolean) : [],
       variants: Array.isArray(variants) ? variants.map(v => {
         const variantAttrs = {};
         if (v.attributes && typeof v.attributes === 'object') {
@@ -1208,7 +1209,7 @@ router.put("/products/:id", protect, async (req, res) => {
       return res.status(403).json({ error: "forbidden" });
     }
 
-    const allowed = ["name", "description", "highlights", "specifications", "price", "categoryId", "subCategoryId", "images", "stock", "weight", "length", "width", "height", "gst", "mrp", "isActive", "bulkDiscountQuantity", "bulkDiscountPriceReduction", "bulkTiers", "variants", "brandId", "minOrderQty", "section", "hsnCode", "sku", "packSize", "attributes"];
+    const allowed = ["name", "description", "highlights", "specifications", "price", "categoryId", "subCategoryId", "images", "stock", "weight", "length", "width", "height", "gst", "mrp", "isActive", "bulkDiscountQuantity", "bulkDiscountPriceReduction", "bulkTiers", "variants", "brandId", "minOrderQty", "section", "hsnCode", "sku", "packSize", "attributes", "variantDisplayType"];
     const payload = {};
     for (const k of allowed) if (k in req.body) payload[k] = req.body[k];
     if (payload.packSize !== undefined) payload.packSize = Number(payload.packSize || 1);
@@ -1483,10 +1484,13 @@ router.post("/products/:id/variants", protect, async (req, res) => {
       attributes: attrs,
       price: Number(v?.price ?? p.price ?? 0),
       originalStorePrice: Number(v?.price ?? p.price ?? 0),
-      mrp: v?.mrp == null ? undefined : Number(v?.mrp),
+      mrp: v?.mrp == null || v?.mrp === "" ? undefined : Number(v?.mrp),
       stock: Number(v?.stock ?? 0),
       sku,
       weight: Number(v?.weight ?? p.weight ?? 0),
+      length: Number(v?.length ?? p.length ?? 0),
+      width: Number(v?.width ?? p.width ?? 0),
+      height: Number(v?.height ?? p.height ?? 0),
       isActive: v?.isActive != null ? !!v.isActive : true,
       images: Array.isArray(v?.images) ? v.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url) : []
     };
@@ -1555,11 +1559,16 @@ router.put("/products/:id/variants/:vid", protect, async (req, res) => {
       v.attributes = attrs;
     }
     if (payload.weight != null) v.weight = Number(payload.weight);
+    if (payload.length != null) v.length = Number(payload.length);
+    if (payload.width != null) v.width = Number(payload.width);
+    if (payload.height != null) v.height = Number(payload.height);
     if (payload.price != null) {
       v.price = Number(payload.price);
       v.originalStorePrice = Number(payload.price);
     }
-    if (payload.mrp != null) v.mrp = Number(payload.mrp);
+    if (payload.mrp !== undefined) {
+      v.mrp = payload.mrp == null || payload.mrp === "" ? undefined : Number(payload.mrp);
+    }
     if (payload.stock != null) {
       const qty = Number(payload.stock);
       const before = v.stock;
