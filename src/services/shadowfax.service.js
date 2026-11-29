@@ -14,7 +14,6 @@ const authHeaders = () => ({
 
 const DEFAULT_WEIGHT = 0.5;
 const DEFAULT_BASE_RATE = 85;
-const DEFAULT_PER_KG_RATE = 0;
 const DEFAULT_FREE_DELIVERY_ABOVE = 999;
 const DEFAULT_COD_MAX_LIMIT = 20000;
 const DEFAULT_SHADOWFAX_COD_FEE = 9;
@@ -151,8 +150,62 @@ export const checkServiceability = async (pincode) => {
 };
 
 /**
- * Calculate shipping cost using Shadowfax rates
- * Charges admin-configured flat COD handling fee (default ₹9) on COD orders.
+ * Fetch the real Shadowfax shipping rate for an origin → destination pincode pair
+ * via the Rate Calculator API (POST /api/v1/clients/rate_calculator/).
+ * Returns { zone, shippingRate, gst, total } or null when no rate is available.
+ */
+export const getShippingRate = async ({ origin, destination, weight } = {}) => {
+  const baseApi = apiBase();
+  if (!baseApi || !token()) return null;
+
+  const originPin = String(origin || "").replace(/\D/g, "").slice(0, 6);
+  const destPin = String(destination || "").replace(/\D/g, "").slice(0, 6);
+  if (originPin.length !== 6 || destPin.length !== 6) return null;
+
+  const weightKg = Math.max(DEFAULT_WEIGHT, parseFloat(weight) || DEFAULT_WEIGHT);
+
+  try {
+    const { data, status } = await axios.post(
+      `${baseApi}/v1/clients/rate_calculator/`,
+      {
+        origin_pincode: Number(originPin),
+        destination_pincode: Number(destPin),
+        weight: weightKg,
+        service: "forward"
+      },
+      { headers: authHeaders(), timeout: 8000, validateStatus: () => true }
+    );
+
+    if (
+      status >= 200 &&
+      status < 300 &&
+      data &&
+      String(data.message || "").toLowerCase() === "success" &&
+      data.shipping_rate != null
+    ) {
+      const shippingRate = Number(data.shipping_rate);
+      const gst = Number(data.gst);
+      if (Number.isFinite(shippingRate) && shippingRate >= 0) {
+        const safeGst = Number.isFinite(gst) ? gst : 0;
+        return {
+          zone: data.zone ?? null,
+          shippingRate,
+          gst: safeGst,
+          total: Math.round((shippingRate + safeGst) * 100) / 100
+        };
+      }
+    }
+    return null;
+  } catch (err) {
+    console.warn("[Shadowfax] Rate calculator failed:", err.message);
+    return null;
+  }
+};
+
+/**
+ * Calculate shipping cost using the live Shadowfax rate.
+ * Delivery charge comes from the Shadowfax Rate Calculator (no env base pricing).
+ * COD handling fee remains admin-managed (flat, default ₹9).
  */
 export const calculateShippingCost = async ({
   origin,
@@ -167,8 +220,6 @@ export const calculateShippingCost = async ({
   const orderAmt = parseFloat(orderAmount) || 0;
   const payment = String(paymentMethod || "").toLowerCase();
 
-  const baseRate = parseFloat(process.env.SHADOWFAX_BASE_RATE) || DEFAULT_BASE_RATE;
-  const perKgRate = parseFloat(process.env.SHADOWFAX_PER_KG_RATE) || DEFAULT_PER_KG_RATE;
   const freeDeliveryAboveVal =
     typeof freeDeliveryAbove === "number"
       ? freeDeliveryAbove
@@ -187,7 +238,11 @@ export const calculateShippingCost = async ({
     } catch {}
   }
 
-  let shippingCharge = baseRate + perKgRate * Math.max(0, weightKg - DEFAULT_WEIGHT);
+  // Delivery charge is whatever Shadowfax quotes for this pincode pair.
+  const rate = await getShippingRate({ origin, destination, weight: weightKg });
+  // Safety default only when the rate API is unreachable / pair has no quote,
+  // so checkout never breaks. Never used while Shadowfax returns a rate.
+  let shippingCharge = rate ? rate.total : DEFAULT_BASE_RATE;
   shippingCharge = Math.max(0, shippingCharge);
 
   const isFreeDelivery = payment !== "cod" && orderAmt >= freeDeliveryAboveVal;
@@ -204,7 +259,8 @@ export const calculateShippingCost = async ({
     codLimit: codMaxLimit,
     isFreeDelivery,
     selectedCourier: "Shadowfax",
-    baseAmt: baseRate,
+    baseAmt: rate ? rate.total : shippingCharge,
+    zone: rate?.zone ?? null,
     weight: weightKg,
     exceedsCodLimit
   };

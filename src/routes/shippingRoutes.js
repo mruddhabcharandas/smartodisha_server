@@ -45,7 +45,6 @@ router.get("/check-pincode", async (req, res) => {
     const serviceability = await checkChannelServiceability(pincode);
     const codLimit = Number(process.env.COD_MAX_LIMIT || 20000);
     const provider = serviceability.provider || cfg.deliverySequence[0] || "SHADOWFAX";
-    const rate = Number(provider === "SHADOWFAX" ? (process.env.SHADOWFAX_BASE_RATE || 85) : (process.env.DELHIVERY_BASE_RATE || 85));
     const result = {
       pincode,
       delivery_available: serviceability.delivery_available,
@@ -55,7 +54,6 @@ router.get("/check-pincode", async (req, res) => {
       eta: serviceability.eta || 3,
       etaStart: new Date(Date.now() + (serviceability.eta || 3) * 24 * 60 * 60 * 1000).toISOString(),
       etaEnd: new Date(Date.now() + ((serviceability.eta || 3) + 2) * 24 * 60 * 60 * 1000).toISOString(),
-      rate,
       selected_courier: serviceability.selected_courier || (provider === "SHADOWFAX" ? "Shadowfax" : "Delhivery"),
       provider
     };
