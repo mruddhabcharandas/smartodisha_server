@@ -89,8 +89,12 @@ export const resolveOrderTrackingInfo = (order) => {
         : `https://www.delhivery.com/track/package/${waybill}`)
     : "";
   const savedUrl = String(order?.shipping?.trackingUrl || "").trim();
+  // Only trust a saved URL when it points to the right courier AND already embeds the
+  // waybill — Shadowfax's generic tracking page otherwise opens blank and asks for manual AWB entry.
   const urlMatchesProvider =
     Boolean(savedUrl) &&
+    Boolean(waybill) &&
+    savedUrl.includes(String(waybill)) &&
     (isShadowfax ? savedUrl.toLowerCase().includes("shadowfax") : savedUrl.toLowerCase().includes("delhivery"));
 
   return {

@@ -385,7 +385,9 @@ export const createShipment = async (shipmentData) => {
     waybill: String(awb).trim(),
     awb: String(awb).trim(),
     shadowfaxOrderId: String(orderNode?.sfx_order_id || orderNode?.id || awb),
-    trackingUrl: orderNode?.tracking_link || `https://tracker.shadowfax.in/#/track/${awb}`,
+    // Always return the direct deep-link (AWB embedded) so tracking opens instantly.
+    // Shadowfax's own tracking_link is a generic page that asks for the AWB manually.
+    trackingUrl: `https://tracker.shadowfax.in/#/track/${String(awb).trim()}/Fwd`,
     labelUrl: orderNode?.label_url || "",
     raw: data
   };
