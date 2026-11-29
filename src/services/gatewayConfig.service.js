@@ -63,6 +63,8 @@ export const getSystemRoutingConfig = async () => {
   return {
     freeDeliveryAbove: settings?.freeDeliveryAbove ?? Number(process.env.FREE_DELIVERY_ABOVE || 999),
     supportWebhookUrl: settings?.supportWebhookUrl || process.env.SUPPORT_WEBHOOK_URL || "",
+    supportPhone: settings?.supportPhone || "917978257002",
+    supportEmail: settings?.supportEmail || "support@smartodisha.in",
     cashfreeEnabled,
     razorpayEnabled,
     primaryPaymentGateway: primaryPayment,

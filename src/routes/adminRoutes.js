@@ -419,6 +419,8 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
     const {
       freeDeliveryAbove,
       supportWebhookUrl,
+      supportPhone,
+      supportEmail,
       cashfreeEnabled,
       razorpayEnabled,
       primaryPaymentGateway,
@@ -451,6 +453,12 @@ router.put("/settings", auth, requireRole("admin"), async (req, res) => {
 
     if (supportWebhookUrl !== undefined) {
       settings.supportWebhookUrl = String(supportWebhookUrl).trim();
+    }
+    if (supportPhone !== undefined) {
+      settings.supportPhone = String(supportPhone).trim();
+    }
+    if (supportEmail !== undefined) {
+      settings.supportEmail = String(supportEmail).trim();
     }
 
     if (cashfreeEnabled !== undefined) settings.cashfreeEnabled = Boolean(cashfreeEnabled);

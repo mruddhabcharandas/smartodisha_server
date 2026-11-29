@@ -214,7 +214,9 @@ router.get("/settings", async (req, res) => {
       delhiveryCodFeePercent: routing.delhiveryCodFeePercent,
       delhiveryCodFeeMin: routing.delhiveryCodFeeMin,
       delhiveryCodFeeMax: routing.delhiveryCodFeeMax,
-      marketplaceFee: routing.marketplaceFee
+      marketplaceFee: routing.marketplaceFee,
+      supportPhone: routing.supportPhone,
+      supportEmail: routing.supportEmail
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch settings" });

@@ -237,8 +237,10 @@ const tryCreateDelhiveryShipment = async (order) => {
     const isCod = order.paymentMethod === "COD";
     const codDue = Number(order.codDueAmount || 0);
     const totalEst = Number(order.totalEstimate || 0);
+    const advPct = Number(order.codAdvancePercent ?? 10);
+    const dueFraction = Math.max(0, 1 - advPct / 100);
     const codAmount = isCod
-      ? Math.max(1, codDue > 0 ? codDue : (totalEst > 0 ? Math.round(totalEst * 0.85) : 1))
+      ? Math.max(1, codDue > 0 ? codDue : (totalEst > 0 ? Math.round(totalEst * dueFraction) : 1))
       : 0;
     const finalTotalAmount = Math.max(1, totalEst > 0 ? totalEst : (codAmount || 1));
 
@@ -815,6 +817,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       productTotal: payableProductTotal,
       shippingCost: shippingCost || 0,
       codCharge: isCod ? (codCharge || 0) : 0,
+      marketplaceFee: marketplaceFee || 0,
       couponCode: couponCode?.toUpperCase() || "",
       couponDiscount: coupDiscount,
       status: "PENDING_PAYMENT",
@@ -825,6 +828,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       razorpayOrderId: gwResult.razorpayOrderId || "",
       splitDetails: gwResult.splitDetails || { enabled: false, status: "NONE" },
       codDueAmount,
+      codAdvancePercent: isCod ? advPct : 0,
       notes: "",
       store: store?._id || null,
       storeRevenue,
@@ -847,6 +851,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
       shippingCost,
       codCharge: isCod ? codCharge : 0,
       marketplaceFee,
+      codAdvancePercent: isCod ? advPct : 0,
       codDueAmount,
       paymentMethod: isCod ? "COD" : gwResult.gateway,
       customerPrefill: { name: nameVal, email: emailVal, contact: cleanPhone }
@@ -876,9 +881,11 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
     deliveryAddress,
     totalAmount,
     codDueAmount,
+    codAdvancePercent,
     productTotal,
     shippingCost,
-    codCharge
+    codCharge,
+    marketplaceFee
   } = req.body || {};
 
   if (!["CASHFREE", "RAZORPAY", "ONLINE", "COD"].includes(paymentMethod)) {
@@ -944,7 +951,10 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
 
       const totals = computeTotals(products, items);
       const { discount: coupDiscount, finalAmount: payableProductTotal } = await validateAndApplyCoupon(couponCode, totals.total);
-      const finalTotal = totalAmount || payableProductTotal + (shippingCost || 0) + (codCharge || 0);
+      const cfg = await getSystemRoutingConfig();
+      const resolvedMarketplaceFee = marketplaceFee !== undefined ? Number(marketplaceFee) : Number(cfg.marketplaceFee ?? 0);
+      const resolvedAdvPct = Number(codAdvancePercent ?? cfg.codAdvancePercent ?? 10);
+      const finalTotal = totalAmount || (payableProductTotal + (shippingCost || 0) + (codCharge || 0) + resolvedMarketplaceFee);
       const adminRevenue = finalTotal - storeRevenue;
 
       const orderItems = totals.items.map((it) => {
@@ -982,6 +992,7 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         pincode: cust.kyc?.pincode || ""
       };
 
+      const dueFraction = Math.max(0, 1 - resolvedAdvPct / 100);
       existingOrder = await Order.create({
         customer: { name: cust.name, phone: cust.phone, email: cust.email || "" },
         shippingAddress,
@@ -990,6 +1001,7 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         productTotal: productTotal || payableProductTotal,
         shippingCost: shippingCost || 0,
         codCharge: codCharge || 0,
+        marketplaceFee: resolvedMarketplaceFee,
         couponCode: couponCode?.toUpperCase() || "",
         couponDiscount: coupDiscount,
         status: "PENDING_PAYMENT",
@@ -998,7 +1010,8 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
         paymentStatus: "PENDING",
         cashfreeOrderId: cashfreeOrderId || "",
         razorpayOrderId: razorpayOrderId || "",
-        codDueAmount: paymentMethod === "COD" ? (codDueAmount || Math.round(finalTotal * 0.85)) : 0,
+        codDueAmount: paymentMethod === "COD" ? (codDueAmount || Math.round(finalTotal * dueFraction)) : 0,
+        codAdvancePercent: paymentMethod === "COD" ? resolvedAdvPct : 0,
         notes: notes || "",
         store: store?._id || null,
         storeRevenue: Number(storeRevenue.toFixed(2)),
@@ -2073,15 +2086,21 @@ router.post("/:id/repay", auth, requireRole("customer"), async (req, res) => {
       return res.status(403).json({ error: "forbidden" });
     }
 
-    let advPct = 10;
-    try {
-      const cfg = await getSystemRoutingConfig();
-      advPct = Number(cfg.codAdvancePercent ?? 10);
-    } catch {
-      advPct = 10;
+    let advPct = Number(order.codAdvancePercent ?? 10);
+    if (order.codAdvancePercent === undefined) {
+      try {
+        const cfg = await getSystemRoutingConfig();
+        advPct = Number(cfg.codAdvancePercent ?? 10);
+      } catch {
+        advPct = 10;
+      }
     }
+    const storedAdvance =
+      order.paymentMethod === "COD" && Number(order.codDueAmount) > 0 && Number(order.totalEstimate) > Number(order.codDueAmount)
+        ? Number((Number(order.totalEstimate) - Number(order.codDueAmount)).toFixed(2))
+        : 0;
     const payableNow = order.paymentMethod === "COD"
-      ? Math.ceil((order.totalEstimate || 0) * (advPct / 100))
+      ? (storedAdvance > 0 ? storedAdvance : Math.ceil((order.totalEstimate || 0) * (advPct / 100)))
       : order.totalEstimate;
 
     const { initiatePaymentOrder } = await import("../services/paymentGateway.service.js");

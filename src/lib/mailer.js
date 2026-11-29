@@ -801,7 +801,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       badgeColor = "#2563eb";
       badgeBg = "#eff6ff";
       heading = "Your Order is on the Way!";
-      subheading = `Great news, ${customerName}! Your package has been handed over to Delhivery Express for fast delivery.`;
+      subheading = `Great news, ${customerName}! Your package has been handed over to ${courierBrand} for fast delivery.`;
       ctaText = "Track Package Live 📍";
       ctaUrl = trackingUrl || `${FRONTEND_URL}/orders`;
 
@@ -811,7 +811,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
             <tr>
               <td>
                 <div style="font-size:10px; font-weight:800; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Courier Partner</div>
-                <div style="font-size:16px; font-weight:900; color:#38bdf8; margin-top:2px;">DELHIVERY B2C EXPRESS</div>
+                <div style="font-size:16px; font-weight:900; color:#38bdf8; margin-top:2px;">${courierBadge}</div>
               </td>
               ${waybill ? `
                 <td align="right">
@@ -833,7 +833,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       badgeColor = "#d97706";
       badgeBg = "#fffbeb";
       heading = "Your Package Arrives Today!";
-      subheading = `The Delhivery delivery executive is out with your package and will deliver it today.`;
+      subheading = `The ${courierExec} delivery executive is out with your package and will deliver it today.`;
       ctaText = "Track Delivery Executive 📍";
       ctaUrl = trackingUrl || `${FRONTEND_URL}/orders`;
 

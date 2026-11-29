@@ -4,6 +4,8 @@ const systemSettingSchema = new mongoose.Schema(
   {
     freeDeliveryAbove: { type: Number, default: 999 },
     supportWebhookUrl: { type: String, default: "" },
+    supportPhone: { type: String, default: "917978257002" },
+    supportEmail: { type: String, default: "support@smartodisha.in" },
 
     // Payment Gateway Management (cannot disable both Cashfree and Razorpay simultaneously)
     cashfreeEnabled: { type: Boolean, default: true },
