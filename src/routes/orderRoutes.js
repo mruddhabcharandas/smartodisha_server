@@ -598,6 +598,9 @@ router.post("/", auth, requireRole("customer"), async (req, res) => {
         customer_name: nameVal,
         customer_email: emailVal,
         customer_phone: cleanPhone
+      },
+      order_meta: {
+        payment_methods: "upi,cc,dc,nb,app"
       }
     });
     cashfreeOrder = data;

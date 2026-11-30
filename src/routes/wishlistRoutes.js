@@ -5,6 +5,11 @@ import Product from "../models/Product.js";
 
 const router = express.Router();
 
+const sanitizeWishlistItems = (items = []) =>
+  (Array.isArray(items) ? items : []).filter(
+    (item) => item?.product && typeof item.product === "object" && item.product._id && item.product.isActive !== false
+  );
+
 router.get("/", auth, requireRole("customer"), async (req, res) => {
   try {
     const wishlist = await Wishlist.findOne({ customer: req.user.id }).populate({
@@ -14,7 +19,17 @@ router.get("/", auth, requireRole("customer"), async (req, res) => {
         select: "storePercentage adminCutPercentage name"
       }
     });
-    res.json(wishlist || { items: [] });
+    if (!wishlist) return res.json({ items: [] });
+
+    // Prune orphaned references where the product document was deleted
+    const nonNullRefs = (wishlist.items || []).filter((item) => Boolean(item?.product));
+    if (nonNullRefs.length !== (wishlist.items || []).length) {
+      wishlist.items = nonNullRefs;
+      await wishlist.save();
+    }
+
+    const validItems = sanitizeWishlistItems(wishlist.items);
+    res.json({ ...wishlist.toObject(), items: validItems });
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch wishlist" });
   }
@@ -29,7 +44,7 @@ router.post("/add", auth, requireRole("customer"), async (req, res) => {
     }
 
     const product = await Product.findById(productId);
-    if (!product) {
+    if (!product || product.isActive === false) {
       return res.status(404).json({ error: "Product not found" });
     }
 
@@ -39,9 +54,17 @@ router.post("/add", auth, requireRole("customer"), async (req, res) => {
       wishlist = new Wishlist({ customer: req.user.id, items: [] });
     }
 
-    const existingItem = wishlist.items.find(item => item.product.toString() === productId);
+    wishlist.items = (wishlist.items || []).filter((item) => Boolean(item?.product));
+    const existingItem = wishlist.items.find((item) => item.product.toString() === String(productId));
     if (existingItem) {
-      return res.json({ message: "Product already in wishlist", wishlist });
+      await wishlist.populate({
+        path: "items.product",
+        populate: { path: "store", select: "storePercentage adminCutPercentage name" }
+      });
+      return res.json({
+        message: "Product already in wishlist",
+        wishlist: { ...wishlist.toObject(), items: sanitizeWishlistItems(wishlist.items) }
+      });
     }
 
     wishlist.items.push({ product: productId });
@@ -54,7 +77,10 @@ router.post("/add", auth, requireRole("customer"), async (req, res) => {
       }
     });
 
-    res.json({ message: "Product added to wishlist", wishlist });
+    res.json({
+      message: "Product added to wishlist",
+      wishlist: { ...wishlist.toObject(), items: sanitizeWishlistItems(wishlist.items) }
+    });
   } catch (error) {
     res.status(500).json({ error: "Failed to add to wishlist" });
   }
@@ -69,7 +95,9 @@ router.delete("/remove/:productId", auth, requireRole("customer"), async (req, r
       return res.status(404).json({ error: "Wishlist not found" });
     }
 
-    wishlist.items = wishlist.items.filter(item => item.product.toString() !== productId);
+    wishlist.items = (wishlist.items || []).filter(
+      (item) => item?.product && item.product.toString() !== String(productId)
+    );
     await wishlist.save();
     await wishlist.populate({
       path: "items.product",
@@ -79,7 +107,10 @@ router.delete("/remove/:productId", auth, requireRole("customer"), async (req, r
       }
     });
 
-    res.json({ message: "Product removed from wishlist", wishlist });
+    res.json({
+      message: "Product removed from wishlist",
+      wishlist: { ...wishlist.toObject(), items: sanitizeWishlistItems(wishlist.items) }
+    });
   } catch (error) {
     res.status(500).json({ error: "Failed to remove from wishlist" });
   }

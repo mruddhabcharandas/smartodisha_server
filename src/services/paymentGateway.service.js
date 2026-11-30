@@ -51,6 +51,9 @@ export const initiatePaymentOrder = async ({
             customer_email: customer.email,
             customer_phone: customer.phone
           },
+          order_meta: {
+            payment_methods: "upi,cc,dc,nb,app"
+          },
           ...(splits ? { order_splits: splits } : {})
         };
 
