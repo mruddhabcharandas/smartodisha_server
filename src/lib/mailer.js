@@ -237,7 +237,7 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
                   <td align="center">
                     <img src="${LOGO_URL}" alt="${COMPANY_NAME}" height="46" style="height:46px; max-width:180px; object-fit:contain; margin-bottom:14px;" />
                     <div style="color:#ffffff; font-size:16px; font-weight:900; letter-spacing:0.02em;">${COMPANY_NAME}</div>
-                    <div style="color:#93c5fd; font-size:11px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; margin-top:2px;">Premium Odisha Commerce</div>
+                    <div style="color:#93c5fd; font-size:11px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; margin-top:2px;">Smart Choice, Smart Life</div>
                   </td>
                 </tr>
               </table>
@@ -272,7 +272,7 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="center" style="font-size:11px; font-weight:700; color:#64748b; letter-spacing:0.06em; text-transform:uppercase;">
-                    🔒 100% Authentic • 🚚 Delhivery Express Delivery • 💬 24x7 Support
+                    🔒 100% Authentic • 🚚 Express Pan-Odisha Delivery • 💬 24x7 Support
                   </td>
                 </tr>
               </table>
@@ -285,7 +285,7 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
               <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; padding:16px 20px; margin-bottom:18px; text-align:center;">
                 <div style="color:#0f172a; font-size:13px; font-weight:700; margin-bottom:4px;">Need Assistance?</div>
                 <div style="color:#475569; font-size:12px; line-height:1.5;">
-                  For any reply, support, or issue, please contact <a href="mailto:support@smartodisha.in" style="color:#4f46e5; text-decoration:underline; font-weight:700;">support@smartodisha.in</a>.
+                  For any reply, support, or issue, please contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#4f46e5; text-decoration:underline; font-weight:700;">${SUPPORT_EMAIL}</a>.
                 </div>
               </div>
               <p style="margin:0 0 6px; color:#94a3b8; font-size:11px; font-weight:600;">
@@ -400,14 +400,14 @@ export const sendUserWelcomeEmail = async (email, name = "Customer") => {
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
             <div style="font-size:24px; margin-bottom:8px;">🚚</div>
             <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">Express Delivery</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Direct shipments powered by Delhivery B2C with live tracking.</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Direct doorstep shipments across Odisha with live courier tracking.</div>
           </div>
         </td>
         <td width="50%" valign="top" style="padding-left:8px; padding-bottom:16px;">
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
             <div style="font-size:24px; margin-bottom:8px;">🎨</div>
             <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">100% Authentic</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Handcrafted handlooms, regional specialties, and premium products.</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Handcrafted handlooms, regional specialties, and quality products.</div>
           </div>
         </td>
       </tr>
@@ -416,7 +416,7 @@ export const sendUserWelcomeEmail = async (email, name = "Customer") => {
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
             <div style="font-size:24px; margin-bottom:8px;">💳</div>
             <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">Safe Payments</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Cashfree secured UPI, credit/debit cards, and Cash on Delivery.</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Encrypted UPI, credit/debit cards, netbanking, and Cash on Delivery.</div>
           </div>
         </td>
         <td width="50%" valign="top" style="padding-left:8px;">
@@ -689,7 +689,7 @@ export const sendSellerNewOrderAlertEmail = async (sellerEmail, sellerName = "Se
 
     <!-- Fulfillment Instructions -->
     <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:16px; padding:16px; font-size:12px; color:#92400e; line-height:1.6;">
-      📦 <strong>Next Steps:</strong> Log into your Seller Portal, verify the stock, click <strong>"Print Delhivery Label"</strong>, attach the shipping barcode to the package, and hand it over to the Delhivery pickup agent.
+      📦 <strong>Next Steps:</strong> Log into your Seller Portal, verify the stock, click <strong>"Print Shipping Label"</strong>, attach the shipping barcode to the package, and hand it over to the courier pickup agent.
     </div>
   `;
 
@@ -749,7 +749,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
         <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:18px; padding:20px; margin-bottom:24px;">
           <div style="font-size:14px; font-weight:800; color:#166534; margin-bottom:4px;">✅ Order Verified & Assigned</div>
           <div style="font-size:12px; color:#15803d; line-height:1.5;">
-            The seller has accepted your order and our fulfillment team has scheduled Delhivery logistics for shipment.
+            The seller has accepted your order and our fulfillment team is scheduling courier logistics pickup for your shipment.
           </div>
         </div>
       `;
@@ -781,7 +781,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       badgeColor = "#0891b2";
       badgeBg = "#ecfeff";
       heading = "Your Package is Packed!";
-      subheading = `Great news, ${customerName}! Your order #${orderNum} is safely packed and waiting for Delhivery courier pickup.`;
+      subheading = `Great news, ${customerName}! Your order #${orderNum} is safely packed and waiting for courier pickup.`;
       ctaText = "Track Order 🚚";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
@@ -789,7 +789,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
         <div style="background:#ecfeff; border:1px solid #a5f3fc; border-radius:18px; padding:20px; margin-bottom:24px;">
           <div style="font-size:14px; font-weight:800; color:#155e75; margin-bottom:4px;">📦 Sealed and Ready for Courier Handover</div>
           <div style="font-size:12px; color:#0e7490; line-height:1.5;">
-            The shipping label with barcode has been attached. The Delhivery dispatch executive will pick up your parcel shortly.
+            The shipping label with barcode has been attached. The courier dispatch executive will pick up your parcel shortly.
           </div>
         </div>
       `;
@@ -861,7 +861,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       statusCardContent = `
         <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:18px; padding:20px; margin-bottom:24px; text-align:center;">
           <div style="font-size:36px; margin-bottom:8px;">🎁</div>
-          <div style="font-size:15px; font-weight:900; color:#166534; margin-bottom:4px;">Delivered by Delhivery Express</div>
+          <div style="font-size:15px; font-weight:900; color:#166534; margin-bottom:4px;">Delivered by ${courierBrand}</div>
           <div style="font-size:12px; color:#15803d;">We would love to hear your feedback on the products you received!</div>
         </div>
       `;
@@ -1023,7 +1023,7 @@ export const sendSellerGreeting = async (email, sellerName = "Seller Partner") =
       <ul style="margin:0; padding-left:20px; color:#475569; font-size:13px; line-height:1.8;">
         <li>Upload your products and catalog images in <strong>Products Catalog</strong></li>
         <li>Set up your product variations using our new <strong>Variant Studio</strong></li>
-        <li>Ensure your pickup address and Delhivery dispatch pin is verified</li>
+        <li>Ensure your pickup address and courier dispatch pin is verified</li>
         <li>Check <strong>Earnings & Payouts</strong> to configure bank transfer details</li>
       </ul>
     </div>
@@ -1375,7 +1375,7 @@ export const sendSellerOrderCancelledAlertEmail = async (sellerEmail, sellerName
       <div style="font-size:13px; color:#7f1d1d; line-height:1.5;">
         Order <strong>#${orderNum}</strong> has been cancelled. 
         <br/><br/>
-        ⚠️ <strong>Do NOT pack or hand over this parcel to the Delhivery courier executive.</strong>
+        ⚠️ <strong>Do NOT pack or hand over this parcel to the courier executive.</strong>
       </div>
       ${reason ? `
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fee2e2; font-size:12px; color:#991b1b;">
