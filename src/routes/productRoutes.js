@@ -12,6 +12,13 @@ import Customer from "../models/Customer.js";
 import Review from "../models/Review.js";
 import jwt from "jsonwebtoken";
 import { getOrSetCache, delCache, getCacheVersion, bumpCacheVersion } from "../lib/redis.js";
+import {
+  sanitizeVariantAttrs,
+  hasDuplicateVariantAttrs,
+  resolveVariantSku,
+  safeVariantNumber,
+  safeVariantMrp
+} from "../lib/variantHelpers.js";
 
 const router = express.Router();
 
@@ -602,134 +609,125 @@ router.put("/:id", auth, requirePermission("products"), async (req, res) => {
 
 // Variant operations
 router.post("/:id/variants", auth, requirePermission("products"), async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-  const p = await Product.findById(req.params.id);
-  if (!p || !p.isActive) return res.status(404).json({ error: "not_found" });
-  const v = req.body || {};
-  const sku = v?.sku ? String(v.sku).trim() : undefined;
-  if (sku) {
-    const conflict = await Product.findOne({ "variants.sku": sku });
-    if (conflict) return res.status(400).json({ error: "sku_exists" });
-  }
-  const attrs = new Map();
-  if (v?.attributes && typeof v.attributes === 'object') {
-    Object.entries(v.attributes).forEach(([key, val]) => {
-      if (key && val) {
-        attrs.set(key.toLowerCase().trim(), String(val).trim());
-      }
-    });
-  }
-  
-  const duplicate = (p.variants || []).find(x => {
-    const xAttrs = x.attributes instanceof Map ? Object.fromEntries(x.attributes) : (x.attributes || {});
-    const keys = Array.from(attrs.keys());
-    const xKeys = Object.keys(xAttrs);
-    if (keys.length !== xKeys.length) return false;
-    return keys.every(k => String(xAttrs[k] || '').toLowerCase() === String(attrs.get(k) || '').toLowerCase());
-  });
-  if (duplicate) return res.status(400).json({ error: "duplicate_variant" });
-  
-  const newVar = {
-    _id: new mongoose.Types.ObjectId(),
-    attributes: attrs,
-    price: Number(v?.price ?? p.price ?? 0),
-    mrp: v?.mrp == null ? undefined : Number(v?.mrp),
-    stock: Number(v?.stock ?? 0),
-    sku,
-    weight: Number(v?.weight ?? p.weight ?? 0),
-    length: Number(v?.length ?? p.length ?? 0),
-    width: Number(v?.width ?? p.width ?? 0),
-    height: Number(v?.height ?? p.height ?? 0),
-    isActive: v?.isActive != null ? !!v.isActive : true,
-    images: Array.isArray(v?.images) ? v.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url) : []
-  };
-  
-  p.variants.push(newVar);
-  p.markModified("variants");
-  await p.save();
   try {
-    const sum = (p.variants || []).filter(v => v.isActive !== false).reduce((s, v) => s + Number(v.stock || 0), 0);
-    p.stock = Number.isFinite(sum) ? sum : 0;
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+    const p = await Product.findById(req.params.id);
+    if (!p || p.isActive === false) return res.status(404).json({ error: "not_found" });
+    const v = req.body || {};
+
+    const attrs = sanitizeVariantAttrs(v?.attributes);
+    if (attrs.size === 0) {
+      return res.status(400).json({ error: "attributes_required", message: "Please provide at least one valid variant attribute." });
+    }
+    if (hasDuplicateVariantAttrs(p.variants, attrs)) {
+      return res.status(400).json({ error: "duplicate_variant", message: "A variant with these exact attributes already exists." });
+    }
+
+    const { sku, conflict } = await resolveVariantSku({
+      Product,
+      sku: v?.sku,
+      productId: p._id,
+      autoResolve: Boolean(v?.autoResolveSku)
+    });
+    if (conflict) {
+      return res.status(400).json({ error: "sku_exists", message: `SKU "${sku}" already exists on another active product.` });
+    }
+
+    const newVar = {
+      _id: new mongoose.Types.ObjectId(),
+      attributes: attrs,
+      price: safeVariantNumber(v?.price, safeVariantNumber(p.price, 0)),
+      mrp: safeVariantMrp(v?.mrp),
+      stock: safeVariantNumber(v?.stock, 0),
+      sku,
+      weight: safeVariantNumber(v?.weight, safeVariantNumber(p.weight, 0)),
+      length: safeVariantNumber(v?.length, safeVariantNumber(p.length, 0)),
+      width: safeVariantNumber(v?.width, safeVariantNumber(p.width, 0)),
+      height: safeVariantNumber(v?.height, safeVariantNumber(p.height, 0)),
+      isActive: v?.isActive != null ? !!v.isActive : true,
+      images: Array.isArray(v?.images) ? v.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url) : []
+    };
+    
+    p.variants.push(newVar);
+    p.markModified("variants");
     await p.save();
-  } catch {}
-  await bumpCacheVersion("products:grouped");
-  await bumpCacheVersion("products:list");
-  res.status(201).json(newVar);
+    try {
+      const sum = (p.variants || []).filter(v => v.isActive !== false).reduce((s, v) => s + Number(v.stock || 0), 0);
+      p.stock = Number.isFinite(sum) ? sum : 0;
+      await p.save();
+    } catch {}
+    await bumpCacheVersion("products:grouped");
+    await bumpCacheVersion("products:list");
+    res.status(201).json(newVar);
+  } catch (err) {
+    console.error("Failed to create variant:", err);
+    res.status(500).json({ error: err.message || "Failed to add variant" });
+  }
 });
 
 router.put("/:id/variants/:vid", auth, requirePermission("products"), async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
-  const p = await Product.findById(req.params.id);
-  if (!p || !p.isActive) return res.status(404).json({ error: "not_found" });
-  const idx = (p.variants || []).findIndex(v => v._id.toString() === req.params.vid);
-  if (idx === -1) return res.status(404).json({ error: "variant_not_found" });
-  const v = p.variants[idx];
-  const payload = req.body || {};
-  if (payload.sku !== undefined) {
-    const sku = String(payload.sku || "").trim();
-    if (sku) {
-      const conflict = await Product.findOne({ 
-        $or: [
-          { sku: sku, _id: { $ne: p._id } },
-          { "variants.sku": sku, _id: { $ne: p._id } },
-          { _id: p._id, "variants.sku": sku, "variants._id": { $ne: new mongoose.Types.ObjectId(req.params.vid) } }
-        ]
-      });
-      if (conflict) return res.status(400).json({ error: "sku_exists" });
-    }
-    v.sku = sku;
-  }
-  if (payload.attributes) {
-    const attrs = new Map();
-    if (payload.attributes && typeof payload.attributes === 'object') {
-      Object.entries(payload.attributes).forEach(([key, val]) => {
-        if (key && val) {
-          attrs.set(key.toLowerCase().trim(), String(val).trim());
-        }
-      });
-    }
-    const duplicate = (p.variants || []).find((x, i) => {
-      if (i === idx) return false;
-      const xAttrs = x.attributes instanceof Map ? Object.fromEntries(x.attributes) : (x.attributes || {});
-      const keys = Array.from(attrs.keys());
-      const xKeys = Object.keys(xAttrs);
-      if (keys.length !== xKeys.length) return false;
-      return keys.every(k => String(xAttrs[k] || '').toLowerCase() === String(attrs.get(k) || '').toLowerCase());
-    });
-    if (duplicate) return res.status(400).json({ error: "duplicate_variant" });
-    v.attributes = attrs;
-  }
-  if (payload.weight != null) v.weight = Number(payload.weight);
-  if (payload.length != null) v.length = Number(payload.length);
-  if (payload.width != null) v.width = Number(payload.width);
-  if (payload.height != null) v.height = Number(payload.height);
-  if (payload.price != null) v.price = Number(payload.price);
-  if (payload.mrp != null) v.mrp = Number(payload.mrp);
-  if (payload.stock != null) {
-    const qty = Number(payload.stock);
-    const before = v.stock;
-    v.stock = qty;
-    // Recalculate total product stock
-    p.stock = (p.variants || []).filter(vx => vx.isActive !== false).reduce((s, vx) => s + (vx.stock || 0), 0);
-    await p.save();
-    await StockTxn.create({ product: p._id, type: "ADJUST", quantity: qty, before, after: qty, variantSku: v.sku });
-  }
-  if (payload.isActive != null) {
-    v.isActive = !!payload.isActive;
-    // Recalculate total product stock as active status changed
-    p.stock = (p.variants || []).filter(vx => vx.isActive !== false).reduce((s, vx) => s + (vx.stock || 0), 0);
-  }
-  if (Array.isArray(payload.images)) v.images = payload.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url);
-  p.markModified("variants");
-  await p.save();
   try {
-    const sum = (p.variants || []).filter(x => x.isActive !== false).reduce((s, x) => s + Number(x.stock || 0), 0);
-    p.stock = Number.isFinite(sum) ? sum : 0;
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+    const p = await Product.findById(req.params.id);
+    if (!p || p.isActive === false) return res.status(404).json({ error: "not_found" });
+    const idx = (p.variants || []).findIndex(v => v._id.toString() === req.params.vid);
+    if (idx === -1) return res.status(404).json({ error: "variant_not_found" });
+    const v = p.variants[idx];
+    const payload = req.body || {};
+    if (payload.sku !== undefined) {
+      const { sku, conflict } = await resolveVariantSku({
+        Product,
+        sku: payload.sku,
+        productId: p._id,
+        excludeVid: req.params.vid,
+        autoResolve: Boolean(payload.autoResolveSku)
+      });
+      if (conflict) return res.status(400).json({ error: "sku_exists", message: `SKU "${sku}" already exists on another active product.` });
+      v.sku = sku || "";
+    }
+    if (payload.attributes) {
+      const attrs = sanitizeVariantAttrs(payload.attributes);
+      if (attrs.size === 0) return res.status(400).json({ error: "attributes_required" });
+      if (hasDuplicateVariantAttrs(p.variants, attrs, req.params.vid)) {
+        return res.status(400).json({ error: "duplicate_variant" });
+      }
+      v.attributes = attrs;
+    }
+    if (payload.weight != null) v.weight = safeVariantNumber(payload.weight, v.weight || 0);
+    if (payload.length != null) v.length = safeVariantNumber(payload.length, v.length || 0);
+    if (payload.width != null) v.width = safeVariantNumber(payload.width, v.width || 0);
+    if (payload.height != null) v.height = safeVariantNumber(payload.height, v.height || 0);
+    if (payload.price != null) v.price = safeVariantNumber(payload.price, v.price || 0);
+    if (payload.mrp !== undefined) v.mrp = safeVariantMrp(payload.mrp);
+    if (payload.stock != null) {
+      const qty = safeVariantNumber(payload.stock, v.stock || 0);
+      const before = v.stock;
+      v.stock = qty;
+      // Recalculate total product stock
+      p.stock = (p.variants || []).filter(vx => vx.isActive !== false).reduce((s, vx) => s + (vx.stock || 0), 0);
+      await p.save();
+      await StockTxn.create({ product: p._id, type: "ADJUST", quantity: qty, before, after: qty, variantSku: v.sku });
+    }
+    if (payload.isActive != null) {
+      v.isActive = !!payload.isActive;
+      // Recalculate total product stock as active status changed
+      p.stock = (p.variants || []).filter(vx => vx.isActive !== false).reduce((s, vx) => s + (vx.stock || 0), 0);
+    }
+    if (Array.isArray(payload.images)) v.images = payload.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url);
+    p.markModified("variants");
     await p.save();
-  } catch {}
-  await bumpCacheVersion("products:grouped");
-  await bumpCacheVersion("products:list");
-  res.json(v);
+    try {
+      const sum = (p.variants || []).filter(x => x.isActive !== false).reduce((s, x) => s + Number(x.stock || 0), 0);
+      p.stock = Number.isFinite(sum) ? sum : 0;
+      await p.save();
+    } catch {}
+    await bumpCacheVersion("products:grouped");
+    await bumpCacheVersion("products:list");
+    res.json(v);
+  } catch (err) {
+    console.error("Failed to update variant:", err);
+    res.status(500).json({ error: err.message || "Failed to update variant" });
+  }
 });
 
 router.delete("/:id/variants/:vid", auth, requirePermission("products"), verifyAdminDeletePassword, async (req, res) => {
