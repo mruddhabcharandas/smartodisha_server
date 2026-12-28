@@ -15,6 +15,7 @@ import { restoreOrderStock } from "../lib/inventory.js";
 import { sendEmail, sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
 import { delCache, bumpCacheVersion } from "../lib/redis.js";
 import { notifyAdmin } from "../lib/socket.js";
+import { pushOrderStatusUpdated, pushCancelRequested, sendPushToAdmins } from "../services/fcm.service.js";
 import {
   sanitizeVariantAttrs,
   hasDuplicateVariantAttrs,
@@ -738,6 +739,7 @@ router.patch("/orders/:id/status", protect, async (req, res) => {
     sendCustomerOrderStatusUpdateEmail(order, req.body.status).catch(err => {
       console.warn("Failed to send status update email from store:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, req.body.status).catch(() => {});
 
     res.json(order);
   } catch (err) {
@@ -767,6 +769,7 @@ router.patch("/orders/:id/pack", protect, async (req, res) => {
     sendCustomerOrderStatusUpdateEmail(order, "PACKED").catch(err => {
       console.warn("Failed to send pack email from store:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, "PACKED").catch(() => {});
 
     res.json(order);
   } catch (err) {
@@ -812,6 +815,7 @@ router.patch("/orders/:id/deliver", protect, async (req, res) => {
     sendCustomerOrderStatusUpdateEmail(order, "DELIVERED").catch(err => {
       console.warn("Failed to send delivery email from store:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, "DELIVERED").catch(() => {});
 
     res.json(order);
   } catch (err) {
@@ -891,6 +895,7 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
         reason: cleanReason
       });
     } catch {}
+    pushCancelRequested({ order, requestedBy: "store", reason: cleanReason }).catch(() => {});
 
     res.json({
       success: true,
@@ -1200,6 +1205,14 @@ router.post("/products", protect, async (req, res) => {
         storeName: req.store.name
       });
     } catch {}
+
+    sendPushToAdmins({
+      title: "New Seller Listing Pending Review",
+      body: `${req.store.name} submitted "${doc.name}" for catalog approval.`,
+      eventType: "ADMIN_LISTING_REVIEW",
+      route: "/admin/products",
+      data: { productId: String(doc._id) }
+    }).catch(() => {});
 
     await bumpCacheVersion("products:grouped");
     await bumpCacheVersion("products:list");

@@ -8,6 +8,7 @@ import { createBillFromData } from "../lib/billing.js";
 import { creditSellerWalletForOrder } from "../routes/orderRoutes.js";
 import { restoreOrderStock } from "../lib/inventory.js";
 import { sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
+import { pushOrderStatusUpdated } from "./fcm.service.js";
 
 /**
  * Maps raw Delhivery / Shadowfax status text / code to internal Order status enum:
@@ -172,8 +173,10 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawCourierStatus
 
         if (targetStatus === "SHIPPED") {
           sendCustomerOrderStatusUpdateEmail(order, "SHIPPED").catch(() => {});
+          pushOrderStatusUpdated(order, "SHIPPED", { waybill: order.shipping?.waybill, provider }).catch(() => {});
         } else if (targetStatus === "OUT_FOR_DELIVERY") {
           sendCustomerOrderStatusUpdateEmail(order, "OUT_FOR_DELIVERY").catch(() => {});
+          pushOrderStatusUpdated(order, "OUT_FOR_DELIVERY", { waybill: order.shipping?.waybill, provider }).catch(() => {});
         } else if (targetStatus === "DELIVERED") {
           order.paymentStatus = "PAID";
 
@@ -205,6 +208,9 @@ export const updateOrderWithDelhiveryStatus = async (orderOrId, rawCourierStatus
           } catch {}
 
           sendCustomerOrderStatusUpdateEmail(order, "DELIVERED").catch(() => {});
+          pushOrderStatusUpdated(order, "DELIVERED").catch(() => {});
+        } else if (targetStatus === "RETURNED" || targetStatus === "CANCELLED") {
+          pushOrderStatusUpdated(order, targetStatus).catch(() => {});
         }
       }
     }

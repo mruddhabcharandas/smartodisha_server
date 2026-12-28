@@ -38,6 +38,7 @@ import subCategoryRoutes from "./routes/subCategoryRoutes.js";
 import wishlistRoutes from "./routes/wishlistRoutes.js";
 import supportTicketRoutes from "./routes/supportTicketRoutes.js";
 import payoutRoutes from "./routes/payoutRoutes.js";
+import pushRoutes from "./routes/pushRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,15 +49,28 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 const app = express();
 
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://localhost",
+  "https://localhost",
+  "capacitor://localhost",
+  "ionic://localhost",
+  "https://smartodisha.in",
+  "https://www.smartodisha.in",
+  ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map(s => s.trim()).filter(Boolean) : [])
+];
+
 app.use(cors({
-  origin: [
-    "http://localhost:5173",
-    "http://localhost:3000",
-    "https://smartodisha.in",
-    "https://www.smartodisha.in"
-  ],
+  origin: (origin, callback) => {
+    // Allow native mobile requests with no Origin header as well as Capacitor WebView & web origins
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
-  methods: ["GET", "POST", "PUT","PATCH", "DELETE", "OPTIONS"]
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 }));
 app.use(express.json({
   verify: (req, res, buf) => {
@@ -198,6 +212,8 @@ app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/support-tickets", supportTicketRoutes);
 app.use("/api/stores", storeRoutes);
 app.use("/api/admin/payouts", payoutRoutes);
+app.use("/api/push", pushRoutes);
+app.use("/api/devices", pushRoutes);
 
 const PORT = process.env.PORT || 5000;
 

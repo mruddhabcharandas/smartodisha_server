@@ -5,6 +5,7 @@ import Customer from "../models/Customer.js";
 import AuditLog from "../models/AuditLog.js";
 import { notifyAdmin } from "../lib/socket.js";
 import { sendCustomerOrderStatusUpdateEmail } from "../lib/mailer.js";
+import { pushOrderStatusUpdated } from "./fcm.service.js";
 import { getSystemRoutingConfig } from "./gatewayConfig.service.js";
 import { resolveOrderTrackingInfo } from "../lib/shipping.js";
 import * as delhivery from "./delhivery.service.js";
@@ -294,6 +295,7 @@ export const createShipmentForOrder = async (orderOrId, { forcedProvider = null,
         await order.save();
 
         sendCustomerOrderStatusUpdateEmail(order, "SHIPPED").catch(() => {});
+        pushOrderStatusUpdated(order, "SHIPPED", { waybill, provider }).catch(() => {});
 
         try {
           await AuditLog.create({

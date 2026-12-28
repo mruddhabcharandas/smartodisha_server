@@ -3,6 +3,7 @@ import Store from "../models/Store.js";
 import SellerTransaction from "../models/SellerTransaction.js";
 import { auth, requireRole, requirePermission } from "../middleware/auth.js";
 import { sendSellerPayoutProcessedEmail, sendSellerWalletDeductionEmail } from "../lib/mailer.js";
+import { pushWalletPayout, pushWalletDeduction } from "../services/fcm.service.js";
 import mongoose from "mongoose";
 
 const router = express.Router();
@@ -66,6 +67,8 @@ router.post("/pay", auth, requirePermission("orders"), async (req, res) => {
       });
     }
 
+    pushWalletPayout({ storeId, amount: payoutAmount, referenceId: referenceId || "" }).catch(() => {});
+
     res.json({ success: true, message: "Payout processed successfully", transaction: tx, store });
   } catch (err) {
     console.error("Process payout failed:", err);
@@ -114,6 +117,8 @@ router.post("/deduct", auth, requirePermission("orders"), async (req, res) => {
         console.warn("Failed to send seller deduction email:", mailErr?.message || mailErr);
       });
     }
+
+    pushWalletDeduction({ storeId, amount: deductAmount, note: note || "" }).catch(() => {});
 
     res.json({ success: true, message: "Deduction processed successfully", transaction: tx, store });
   } catch (err) {

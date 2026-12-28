@@ -18,6 +18,7 @@ import crypto from "crypto";
 import { createBillFromData } from "../lib/billing.js";
 import { sendEmail, renderMail, sendCustomerOrderConfirmationEmail, sendSellerNewOrderAlertEmail, sendCustomerOrderStatusUpdateEmail, sendSellerOrderCancelledAlertEmail } from "../lib/mailer.js";
 import AuditLog from "../models/AuditLog.js";
+import { pushOrderPlaced, pushOrderStatusUpdated, pushCancelRequested, pushCancelReviewed } from "../services/fcm.service.js";
 import { notifyAdmin } from "../lib/socket.js";
 import SellerTransaction from "../models/SellerTransaction.js";
 
@@ -448,6 +449,7 @@ export const confirmAndFinalizeOrder = async (order, paymentIdOrMeta, cashfreeSi
     sendCustomerOrderConfirmationEmail(order).catch(err => {
       console.warn("Failed to send customer order confirmation email:", err?.message || err);
     });
+    pushOrderPlaced(order).catch(() => {});
 
     if (order.store) {
       Store.findById(order.store).then(storeObj => {
@@ -1528,6 +1530,7 @@ const executeApprovedCancellation = async (
   });
 
   sendCustomerOrderStatusUpdateEmail(order, "CANCELLED", { reason: finalReason }).catch(() => {});
+  pushCancelReviewed({ order, approved: true, reason: finalReason, refundAmount }).catch(() => {});
 
   if (order.store) {
     Store.findById(order.store).then(storeObj => {
@@ -1671,6 +1674,7 @@ router.post("/:id/cancel-reject", auth, requirePermission("orders"), async (req,
     sendCustomerOrderStatusUpdateEmail(order, "CANCEL_REJECTED", { adminNote: finalAdminNote }).catch(err => {
       console.warn("Failed to send cancel rejected email:", err?.message || err);
     });
+    pushCancelReviewed({ order, approved: false, reason: finalAdminNote }).catch(() => {});
 
     res.json({
       success: true,
@@ -1771,6 +1775,7 @@ router.post("/:id/cancel-customer", auth, requireRole("customer"), async (req, r
         reason: cleanReason
       });
     } catch {}
+    pushCancelRequested({ order, requestedBy: "customer", reason: cleanReason }).catch(() => {});
 
     res.json({
       success: true,
@@ -1893,6 +1898,7 @@ router.patch("/:id/status", auth, requirePermission("orders"), async (req, res) 
     sendCustomerOrderStatusUpdateEmail(order, req.body.status).catch(err => {
       console.warn("Failed to send status update email from admin:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, req.body.status).catch(() => {});
 
     // If status is CANCELLED, alert seller not to dispatch
     if (req.body.status === "CANCELLED" && order.store) {
@@ -1931,6 +1937,7 @@ router.patch("/:id/pack", auth, requirePermission("orders"), async (req, res) =>
     sendCustomerOrderStatusUpdateEmail(order, "PACKED").catch(err => {
       console.warn("Failed to send packed email from admin:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, "PACKED").catch(() => {});
 
     res.json(order);
   } catch (err) {
@@ -1972,6 +1979,7 @@ router.patch("/:id/deliver", auth, requirePermission("orders"), async (req, res)
     sendCustomerOrderStatusUpdateEmail(order, "DELIVERED").catch(err => {
       console.warn("Failed to send delivered email from admin:", err?.message || err);
     });
+    pushOrderStatusUpdated(order, "DELIVERED").catch(() => {});
 
     res.json(order);
   } catch (err) {

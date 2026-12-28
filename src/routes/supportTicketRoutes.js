@@ -3,6 +3,7 @@ import SupportTicket from '../models/SupportTicket.js';
 import Order from '../models/Order.js';
 import { auth, requireRole } from '../middleware/auth.js';
 import { triggerSupportWebhook } from '../lib/supportWebhook.js';
+import { pushSupportTicketUpdate } from '../services/fcm.service.js';
 
 const router = express.Router();
 
@@ -55,6 +56,14 @@ router.post('/', auth, async (req, res) => {
       category: ticket.category,
       orderId: ticket.order
     });
+
+    pushSupportTicketUpdate({
+      ticket,
+      to: 'admin',
+      eventType: 'SUPPORT_TICKET_CREATED',
+      title: `New Support Ticket: ${ticket.subject}`,
+      body: description.trim().slice(0, 140)
+    }).catch(() => {});
 
     res.status(201).json(ticket);
   } catch (err) {
@@ -136,6 +145,14 @@ router.post('/:ticketId/messages', auth, async (req, res) => {
       customer: userId,
       message: message.trim()
     });
+
+    pushSupportTicketUpdate({
+      ticket,
+      to: 'admin',
+      eventType: 'SUPPORT_USER_MESSAGE',
+      title: `Ticket Reply: ${ticket.subject}`,
+      body: message.trim().slice(0, 140)
+    }).catch(() => {});
 
     res.json(ticket);
   } catch (err) {
@@ -333,6 +350,14 @@ router.post('/admin/:ticketId/messages', auth, requireRole(['admin', 'staff']), 
       message: message.trim()
     });
 
+    pushSupportTicketUpdate({
+      ticket,
+      to: 'customer',
+      eventType: 'SUPPORT_ADMIN_REPLY',
+      title: `Support Reply: ${ticket.subject}`,
+      body: message.trim().slice(0, 140)
+    }).catch(() => {});
+
     // Return populated ticket
     const populated = await SupportTicket.findById(ticket._id)
       .populate('customer', 'name email phone')
@@ -379,6 +404,14 @@ router.post('/admin/:ticketId/request-media', auth, requireRole(['admin', 'staff
       prompt: prompt || 'Verification requested',
       mediaType: mediaType || 'IMAGE_OR_VIDEO'
     });
+
+    pushSupportTicketUpdate({
+      ticket,
+      to: 'customer',
+      eventType: 'SUPPORT_MEDIA_REQUEST',
+      title: `Action Needed: ${ticket.subject}`,
+      body: prompt?.trim() || 'Support requested photo or video verification for your ticket.'
+    }).catch(() => {});
 
     const populated = await SupportTicket.findById(ticket._id)
       .populate('customer', 'name email phone')

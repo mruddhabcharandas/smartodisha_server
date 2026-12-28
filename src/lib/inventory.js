@@ -4,6 +4,7 @@ import Order from "../models/Order.js";
 import StockTxn from "../models/StockTxn.js";
 import AuditLog from "../models/AuditLog.js";
 import { bumpCacheVersion } from "./redis.js";
+import { pushLowStockToSeller } from "../services/fcm.service.js";
 
 /**
  * Deducts inventory stock for an order and logs StockTxn entries.
@@ -102,6 +103,14 @@ export async function deductOrderStock(orderOrId, options = {}) {
       const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
       p.stock = Math.max(0, sum);
       await p.save();
+    }
+    if (p && p.store && Number(p.stock || 0) <= 5) {
+      pushLowStockToSeller({
+        storeId: p.store,
+        productId: p._id,
+        productName: p.name,
+        stock: Number(p.stock || 0)
+      }).catch(() => {});
     }
   }
 
@@ -216,6 +225,14 @@ export async function restoreOrderStock(orderOrId, context = {}) {
       const sum = p.variants.filter(v => v.isActive !== false).reduce((s, v) => s + (v.stock || 0), 0);
       p.stock = Math.max(0, sum);
       await p.save();
+    }
+    if (p && p.store && Number(p.stock || 0) <= 5) {
+      pushLowStockToSeller({
+        storeId: p.store,
+        productId: p._id,
+        productName: p.name,
+        stock: Number(p.stock || 0)
+      }).catch(() => {});
     }
   }
 

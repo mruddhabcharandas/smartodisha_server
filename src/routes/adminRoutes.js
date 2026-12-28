@@ -11,6 +11,7 @@ import { bumpCacheVersion, delCache } from "../lib/redis.js";
 import Admin from "../models/Admin.js";
 import SystemSetting from "../models/SystemSetting.js";
 import AuditLog from "../models/AuditLog.js";
+import { pushListingReviewed, pushPickupReviewed } from "../services/fcm.service.js";
 
 const router = express.Router();
 
@@ -208,6 +209,7 @@ router.put("/stores/:id/approve-pickup", auth, requireRole("admin"), async (req,
 
     await store.save();
     await bumpCacheVersion("stores");
+    pushPickupReviewed({ storeId: store._id, approved: true }).catch(() => {});
 
     const storeObj = store.toObject();
     delete storeObj.password;
@@ -231,6 +233,7 @@ router.put("/stores/:id/reject-pickup", auth, requireRole("admin"), async (req, 
     store.pickupAddressRequestedAt = null;
 
     await store.save();
+    pushPickupReviewed({ storeId: store._id, approved: false }).catch(() => {});
 
     const storeObj = store.toObject();
     delete storeObj.password;
@@ -997,6 +1000,7 @@ router.patch("/products/:id/approve", auth, requirePermission("products"), async
 
     await bumpCacheVersion("products:grouped");
     await bumpCacheVersion("products:list");
+    pushListingReviewed({ product, approved: true }).catch(() => {});
     res.json({ success: true, product });
   } catch (err) {
     console.error("Approve product failed:", err);
@@ -1035,6 +1039,7 @@ router.patch("/products/:id/reject", auth, requirePermission("products"), async 
 
     await bumpCacheVersion("products:grouped");
     await bumpCacheVersion("products:list");
+    pushListingReviewed({ product, approved: false, reason }).catch(() => {});
     res.json({ success: true, product });
   } catch (err) {
     console.error("Reject product failed:", err);
