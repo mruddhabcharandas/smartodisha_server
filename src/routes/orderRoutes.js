@@ -1898,7 +1898,7 @@ router.patch("/:id/status", auth, requirePermission("orders"), async (req, res) 
     if (req.body.status === "CANCELLED" && order.store) {
       Store.findById(order.store).then(storeObj => {
         if (storeObj && storeObj.email) {
-          sendSellerOrderCancelledAlertEmail(storeObj.email, storeObj.name, order, "Cancelled by administrator").catch(() => {});
+          sendSellerOrderCancelledAlertEmail(storeObj.email, storeObj.name, order, "Cancelled after verification review").catch(() => {});
         }
       }).catch(() => {});
     }

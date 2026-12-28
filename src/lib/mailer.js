@@ -922,7 +922,7 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
 
       statusCardContent = `
         <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:13px; font-weight:800; color:#92400e; margin-bottom:4px;">Admin Review Note:</div>
+          <div style="font-size:13px; font-weight:800; color:#92400e; margin-bottom:4px;">Review Note:</div>
           <div style="font-size:12px; color:#78350f; line-height:1.5;">${customDetails.adminNote || customDetails.reason || "Your order is already under processing or cannot be cancelled at this stage."}</div>
         </div>
       `;
@@ -1014,7 +1014,7 @@ export const sendSellerGreeting = async (email, sellerName = "Seller Partner") =
     <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:20px; padding:24px; margin-bottom:24px;">
       <h3 style="margin:0 0 8px; color:#0f172a; font-size:16px; font-weight:800;">Welcome to the Seller Family!</h3>
       <p style="margin:0; font-size:14px; color:#475569; line-height:1.6;">
-        Your seller application has been approved by the SmartOdisha admin team. Your storefront is now active and ready to reach thousands of customers across Odisha.
+        Your seller application has been approved by the SmartOdisha verification team. Your storefront is now active and ready to reach thousands of customers across Odisha.
       </p>
     </div>
 
@@ -1200,7 +1200,7 @@ export const sendSellerPayoutProcessedEmail = async ({
         </tr>
         ${note ? `
         <tr>
-          <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Admin Remarks / Note</td>
+          <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Settlement Remarks / Note</td>
           <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#0f172a; font-weight:600; max-width:260px;">
             ${note}
           </td>
@@ -1289,7 +1289,7 @@ export const sendSellerWalletDeductionEmail = async ({
         <tr>
           <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Reason / Remark</td>
           <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:13px; color:#991b1b; font-weight:800;">
-            ${note || "Admin Adjustment / Return Fee / Penalty"}
+            ${note || "Settlement Adjustment / Return Fee / Penalty"}
           </td>
         </tr>
         <tr>
