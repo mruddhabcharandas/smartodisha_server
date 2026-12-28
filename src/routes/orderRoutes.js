@@ -470,7 +470,7 @@ export const confirmAndFinalizeOrder = async (order, paymentIdOrMeta, cashfreeSi
           { label: "Admin Cut", value: `₹${Number(order.adminRevenue || 0).toLocaleString("en-IN")}` },
           { label: "Customer", value: `${order.customer?.name} (${order.customer?.phone})` }
         ],
-        ctaText: "Open Admin Orders 📦",
+        ctaText: "Open Admin Orders",
         ctaUrl: `${process.env.FRONTEND_URL || "https://smartodisha.in"}/admin/orders`
       });
       sendEmail({ to: adminEmail, subject: `System Order Alert - #${order.orderNumber}`, html: adminHtml }).catch(() => {});

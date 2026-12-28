@@ -660,7 +660,7 @@ router.post("/customers/:id/approve", auth, requirePermission("customers"), asyn
             { label: "Email", value: updated.email }
           ],
           highlight: `<a href="${loginUrl}" target="_blank" style="color:#4f46e5;text-decoration:underline;font-weight:700;">Click here to Login</a>`,
-          ctaText: "Login to Your Account 🚀",
+          ctaText: "Sign In to Your Account",
           ctaUrl: loginUrl
         })
       });
@@ -919,29 +919,21 @@ router.post("/store-requests/:id/approve", auth, requireRole("admin"), async (re
     request.status = "approved";
     await request.save();
 
-    // Send email with credentials
-    const subject = `Your Store has been approved - ${process.env.COMPANY_NAME || "SmartOdisha"}`;
-    const html = `
-      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:20px auto;padding:40px;border:1px solid #f1f5f9;border-radius:24px;background:#ffffff;box-shadow:0 20px 40px rgba(0,0,0,0.03)">
-        <div style="text-align:center;margin-bottom:32px">
-          <img src="${process.env.LOGO_URL || 'https://smartodisha.in/logo.png'}" alt="SmartOdisha" style="height:50px;margin-bottom:16px;">
-          <br>
-          <div style="font-size:12px;letter-spacing:.3em;color:#7c3aed;background:#f5f3ff;border:1px solid #e9d5ff;display:inline-block;padding:8px 20px;border-radius:100px;font-weight:900;text-transform:uppercase">${process.env.COMPANY_NAME || "SmartOdisha"}</div>
-        </div>
-        <h1 style="color:#0f172a;margin:0 0 20px;font-weight:900;font-size:28px;text-align:center">Congratulations, ${request.name}!</h1>
-        <p style="color:#64748b;line-height:1.6;font-size:16px;margin-bottom:24px">
-          Your store request has been approved and is now live on <strong>SmartOdisha</strong>. We are thrilled to have you on board!
-        </p>
-        <div style="background:#f8fafc;padding:24px;border-radius:16px;border:1px solid #f1f5f9;margin-bottom:32px">
-          <h3 style="color:#0f172a;margin-top:0">Login Credentials:</h3>
-          <p style="color:#475569;margin:8px 0;"><strong>Email:</strong> ${request.email}</p>
-          <p style="color:#475569;margin:8px 0;"><strong>Temporary Password:</strong> ${plainPassword}</p>
-        </div>
-        <div style="text-align:center">
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/business/login" style="background:#7c3aed;color:#ffffff;padding:16px 32px;border-radius:12px;text-decoration:none;font-weight:800;display:inline-block;box-shadow:0 8px 16px rgba(124,58,237,0.2)">Go to Seller Login</a>
-        </div>
-      </div>
-    `;
+    // Send email with credentials using unified executive template
+    const subject = `Seller Store Approved | ${process.env.COMPANY_NAME || "SmartOdisha"}`;
+    const html = renderMail({
+      badgeText: "SELLER ONBOARDING APPROVED",
+      heading: `Welcome to ${process.env.COMPANY_NAME || "SmartOdisha"}, ${request.name}`,
+      subheading: `Your seller storefront "${request.businessName}" is now active. Use the credentials below to sign in to your Seller Portal.`,
+      highlight: "Please update your temporary password after your first sign-in.",
+      blocks: [
+        { label: "Store Name", value: request.businessName },
+        { label: "Login Email", value: request.email },
+        { label: "Temporary Password", value: plainPassword }
+      ],
+      ctaText: "Sign In to Seller Portal",
+      ctaUrl: `${process.env.FRONTEND_URL || "https://smartodisha.in"}/business/login`
+    });
     
     try {
       await sendEmail({ to: request.email, subject, html });

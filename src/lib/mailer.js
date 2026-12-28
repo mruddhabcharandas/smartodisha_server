@@ -195,9 +195,9 @@ export const sendEmail = async ({ to, subject, text, html, from }) => {
 };
 
 /**
- * Helper to build the Master Luxury Email Wrapper
+ * Helper to build the Master Executive Email Wrapper
  */
-const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f46e5", badgeBg = "#eef2ff", heading = "", subheading = "", bodyHtml = "", ctaText = "", ctaUrl = "" }) => {
+const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#334155", badgeBg = "#f1f5f9", heading = "", subheading = "", bodyHtml = "", ctaText = "", ctaUrl = "" }) => {
   const year = new Date().getFullYear();
   return `
 <!DOCTYPE html>
@@ -207,37 +207,37 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${heading}</title>
   <style>
-    body { margin:0; padding:0; background-color:#f1f5f9; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+    body { margin:0; padding:0; background-color:#f4f5f7; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; color:#0f172a; }
     table { border-collapse:collapse; }
     img { border:0; display:block; }
-    .email-container { max-width:600px; margin:24px auto; background:#ffffff; border-radius:24px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 12px 36px rgba(15,23,42,0.06); }
-    .header-gradient { background:linear-gradient(135deg, #090d16 0%, #1e1b4b 55%, #312e81 100%); padding:36px 24px; text-align:center; }
-    .badge { display:inline-block; padding:6px 16px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; margin-bottom:16px; }
-    .content-area { padding:32px 28px; }
-    .btn-primary { display:inline-block; background:linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color:#ffffff !important; padding:15px 34px; border-radius:14px; text-decoration:none; font-weight:800; font-size:14px; letter-spacing:0.04em; text-transform:uppercase; box-shadow:0 6px 20px rgba(79,70,229,0.35); text-align:center; }
-    .footer-area { background:#f8fafc; border-top:1px solid #f1f5f9; padding:28px 24px; text-align:center; color:#94a3b8; font-size:12px; line-height:1.6; }
+    .email-container { max-width:600px; margin:28px auto; background:#ffffff; border-radius:16px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 24px rgba(15,23,42,0.05); }
+    .header-banner { background:linear-gradient(135deg, #0b1120 0%, #172033 100%); padding:32px 28px; text-align:center; border-bottom:3px solid #c9a227; }
+    .badge { display:inline-block; padding:5px 14px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; margin-bottom:14px; }
+    .content-area { padding:34px 30px; }
+    .btn-primary { display:inline-block; background:#0f172a; color:#ffffff !important; padding:14px 32px; border-radius:10px; text-decoration:none; font-weight:700; font-size:13px; letter-spacing:0.06em; text-transform:uppercase; text-align:center; }
+    .footer-area { background:#f8fafc; border-top:1px solid #e2e8f0; padding:26px 28px; text-align:center; color:#64748b; font-size:12px; line-height:1.6; }
     @media only screen and (max-width: 600px) {
-      .email-container { margin:10px !important; border-radius:18px !important; }
+      .email-container { margin:10px !important; border-radius:12px !important; }
       .content-area { padding:24px 18px !important; }
     }
   </style>
 </head>
 <body>
-  ${previewText ? `<div style="display:none;font-size:1px;color:#f1f5f9;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${previewText}</div>` : ""}
+  ${previewText ? `<div style="display:none;font-size:1px;color:#f4f5f7;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${previewText}</div>` : ""}
 
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f1f5f9">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f5f7">
     <tr>
-      <td align="center" style="padding:16px 8px;">
+      <td align="center" style="padding:18px 8px;">
         <table class="email-container" width="100%" cellpadding="0" cellspacing="0" border="0">
           <!-- Header Banner -->
           <tr>
-            <td class="header-gradient">
+            <td class="header-banner">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td align="center">
-                    <img src="${LOGO_URL}" alt="${COMPANY_NAME}" height="46" style="height:46px; max-width:180px; object-fit:contain; margin-bottom:14px;" />
-                    <div style="color:#ffffff; font-size:16px; font-weight:900; letter-spacing:0.02em;">${COMPANY_NAME}</div>
-                    <div style="color:#93c5fd; font-size:11px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; margin-top:2px;">Smart Choice, Smart Life</div>
+                    <img src="${LOGO_URL}" alt="${COMPANY_NAME}" height="42" style="height:42px; max-width:170px; object-fit:contain; margin:0 auto 12px auto;" />
+                    <div style="color:#ffffff; font-size:16px; font-weight:800; letter-spacing:0.04em;">${COMPANY_NAME}</div>
+                    <div style="color:#94a3b8; font-size:10px; font-weight:600; letter-spacing:0.22em; text-transform:uppercase; margin-top:4px;">Smart Choice, Smart Life</div>
                   </td>
                 </tr>
               </table>
@@ -248,18 +248,18 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
           <tr>
             <td class="content-area">
               ${badgeText ? `
-                <div style="text-align:center; margin-bottom:16px;">
-                  <span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}33;">${badgeText}</span>
+                <div style="text-align:center; margin-bottom:14px;">
+                  <span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}26;">${badgeText}</span>
                 </div>
               ` : ""}
 
-              ${heading ? `<h1 style="margin:0 0 10px; font-size:24px; line-height:1.25; color:#0f172a; font-weight:900; text-align:center; letter-spacing:-0.02em;">${heading}</h1>` : ""}
-              ${subheading ? `<p style="margin:0 0 28px; font-size:14px; line-height:1.6; color:#64748b; text-align:center; font-weight:500;">${subheading}</p>` : ""}
+              ${heading ? `<h1 style="margin:0 0 10px; font-size:22px; line-height:1.3; color:#0f172a; font-weight:800; text-align:center; letter-spacing:-0.015em;">${heading}</h1>` : ""}
+              ${subheading ? `<p style="margin:0 0 26px; font-size:14px; line-height:1.6; color:#475569; text-align:center; font-weight:400;">${subheading}</p>` : ""}
 
               ${bodyHtml}
 
               ${ctaText && ctaUrl ? `
-                <div style="text-align:center; margin-top:36px; margin-bottom:12px;">
+                <div style="text-align:center; margin-top:32px; margin-bottom:8px;">
                   <a href="${ctaUrl}" class="btn-primary" target="_blank">${ctaText}</a>
                 </div>
               ` : ""}
@@ -268,11 +268,11 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
 
           <!-- Trust Bar -->
           <tr>
-            <td style="padding:18px 24px; background:#f8fafc; border-top:1px solid #f1f5f9; border-bottom:1px solid #f1f5f9;">
+            <td style="padding:14px 24px; background:#f8fafc; border-top:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0;">
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td align="center" style="font-size:11px; font-weight:700; color:#64748b; letter-spacing:0.06em; text-transform:uppercase;">
-                    🔒 100% Authentic • 🚚 Express Pan-Odisha Delivery • 💬 24x7 Support
+                  <td align="center" style="font-size:10px; font-weight:700; color:#64748b; letter-spacing:0.12em; text-transform:uppercase;">
+                    Verified Sellers &nbsp;&middot;&nbsp; Pan-Odisha Delivery &nbsp;&middot;&nbsp; Dedicated Support
                   </td>
                 </tr>
               </table>
@@ -282,20 +282,20 @@ const buildEmailWrapper = ({ previewText = "", badgeText = "", badgeColor = "#4f
           <!-- Footer Area -->
           <tr>
             <td class="footer-area">
-              <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; padding:16px 20px; margin-bottom:18px; text-align:center;">
-                <div style="color:#0f172a; font-size:13px; font-weight:700; margin-bottom:4px;">Need Assistance?</div>
+              <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:14px 18px; margin-bottom:16px; text-align:center;">
+                <div style="color:#0f172a; font-size:12px; font-weight:700; margin-bottom:3px;">Need Assistance?</div>
                 <div style="color:#475569; font-size:12px; line-height:1.5;">
-                  For any reply, support, or issue, please contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#4f46e5; text-decoration:underline; font-weight:700;">${SUPPORT_EMAIL}</a>.
+                  For order support or account inquiries, contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#0f172a; text-decoration:underline; font-weight:600;">${SUPPORT_EMAIL}</a>.
                 </div>
               </div>
-              <p style="margin:0 0 6px; color:#94a3b8; font-size:11px; font-weight:600;">
-                Please do not reply directly to this email. This is an automated notification from a no-reply address.
+              <p style="margin:0 0 6px; color:#94a3b8; font-size:11px; font-weight:500;">
+                Please do not reply directly to this email. This is an automated transactional notification.
               </p>
               <p style="margin:0 0 12px; color:#94a3b8; font-size:11px;">
-                You received this transactional message because you are a registered user/merchant of ${COMPANY_NAME}.
+                Sent to you as a registered customer or merchant partner of ${COMPANY_NAME}.
               </p>
-              <div style="font-size:11px; color:#cbd5e1; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;">
-                © ${year} ${COMPANY_NAME}. ALL RIGHTS RESERVED.
+              <div style="font-size:10px; color:#94a3b8; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;">
+                &copy; ${year} ${COMPANY_NAME}. All rights reserved.
               </div>
             </td>
           </tr>
@@ -317,52 +317,47 @@ export const sendOTP = async (email, otp, purpose = "ACCOUNT_VERIFICATION") => {
   const isPartner = purpose === "PARTNER_LOGIN";
 
   const subject = isForgot
-    ? `Password Reset Code: ${otp} - ${COMPANY_NAME}`
+    ? `Password Reset Verification Code: ${otp} | ${COMPANY_NAME}`
     : isSignup
-    ? `Verify Your Email: ${otp} - Welcome to ${COMPANY_NAME}!`
+    ? `Email Verification Code: ${otp} | ${COMPANY_NAME}`
     : isPartner
-    ? `Partner Dashboard OTP: ${otp} - ${COMPANY_NAME}`
-    : `Your Verification Code: ${otp} - ${COMPANY_NAME}`;
+    ? `Partner Portal Verification Code: ${otp} | ${COMPANY_NAME}`
+    : `Verification Code: ${otp} | ${COMPANY_NAME}`;
 
   const badgeText = isForgot
-    ? "SECURITY ALERT • PASSWORD RESET"
+    ? "SECURITY ALERT · PASSWORD RESET"
     : isSignup
-    ? "WELCOME TO SMARTODISHA • EMAIL VERIFICATION"
-    : "SECURE ACCOUNT ACCESS";
+    ? "EMAIL VERIFICATION"
+    : "ACCOUNT VERIFICATION";
 
-  const badgeColor = isForgot ? "#dc2626" : isSignup ? "#16a34a" : "#4f46e5";
-  const badgeBg = isForgot ? "#fef2f2" : isSignup ? "#f0fdf4" : "#eef2ff";
+  const badgeColor = isForgot ? "#b91c1c" : isSignup ? "#15803d" : "#1e293b";
+  const badgeBg = isForgot ? "#fef2f2" : isSignup ? "#f0fdf4" : "#f1f5f9";
 
   const heading = isForgot
     ? "Reset Your Password"
     : isSignup
-    ? "Welcome! Verify Your Email"
-    : "Your Login Code";
+    ? "Verify Your Email Address"
+    : "Your Verification Code";
 
   const subheading = isForgot
-    ? "We received a request to reset your password. Use the single-use verification code below to proceed."
+    ? "We received a request to reset your password. Use the one-time verification code below to continue."
     : isSignup
-    ? "Thank you for creating an account with SmartOdisha! Enter the 4-digit code below to activate your account."
-    : "Use the one-time authorization code below to complete your login securely.";
+    ? "Thank you for registering with SmartOdisha. Enter the verification code below to activate your account."
+    : "Use the one-time verification code below to complete your sign-in securely.";
 
   const bodyHtml = `
-    <div style="background:#090d16; border-radius:20px; padding:32px 20px; text-align:center; margin:24px 0; border:1px solid #1e293b; box-shadow:0 8px 24px rgba(15,23,42,0.18);">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.2em; text-transform:uppercase; color:#94a3b8; margin-bottom:10px;">Verification Code</div>
-      <div style="font-size:42px; font-weight:900; letter-spacing:14px; color:#ffffff; font-family:monospace; margin-left:14px;">${otp}</div>
-      <div style="margin-top:14px; display:inline-block; background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3); padding:4px 14px; border-radius:999px; font-size:11px; font-weight:700;">
-        ⏳ Valid for 10 minutes only
+    <div style="background:#0f172a; border-radius:14px; padding:28px 20px; text-align:center; margin:20px 0; border:1px solid #1e293b;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.22em; text-transform:uppercase; color:#94a3b8; margin-bottom:10px;">One-Time Verification Code</div>
+      <div style="font-size:38px; font-weight:800; letter-spacing:12px; color:#ffffff; font-family:'Courier New',Courier,monospace; margin-left:12px;">${otp}</div>
+      <div style="margin-top:14px; display:inline-block; background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:4px 14px; border-radius:999px; font-size:11px; font-weight:600;">
+        Expires in 10 minutes
       </div>
     </div>
 
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:18px 20px; margin-top:24px;">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr>
-          <td width="28" valign="top" style="font-size:18px; line-height:1;">🛡️</td>
-          <td style="font-size:12px; color:#475569; line-height:1.6; padding-left:10px;">
-            <strong>Security Notice:</strong> Never share this OTP with anyone, including customer support agents. SmartOdisha will never ask for your code. If you did not make this request, please disregard this email.
-          </td>
-        </tr>
-      </table>
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #0f172a; border-radius:10px; padding:16px 18px; margin-top:20px;">
+      <div style="font-size:12px; color:#334155; line-height:1.6;">
+        <strong>Security Notice:</strong> Never share this verification code with anyone, including customer support representatives. SmartOdisha staff will never request your OTP. If you did not initiate this request, you may safely ignore this email.
+      </div>
     </div>
   `;
 
@@ -383,47 +378,47 @@ export const sendOTP = async (email, otp, purpose = "ACCOUNT_VERIFICATION") => {
  * 2. New User Welcome Email (Triggered after successful Signup)
  */
 export const sendUserWelcomeEmail = async (email, name = "Customer") => {
-  const subject = `Welcome to ${COMPANY_NAME}, ${name}! 🎉 Your Account is Ready`;
+  const subject = `Welcome to ${COMPANY_NAME}, ${name}`;
 
   const bodyHtml = `
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:20px; padding:24px; margin-bottom:24px;">
-      <h3 style="margin:0 0 8px; color:#0f172a; font-size:16px; font-weight:800;">Hi ${name}, welcome to the family!</h3>
-      <p style="margin:0; font-size:14px; color:#475569; line-height:1.6;">
-        We are thrilled to have you with us. SmartOdisha connects you directly with verified sellers, authentic regional artisans, and trusted brands across Odisha with express delivery to your doorstep.
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:22px; margin-bottom:22px;">
+      <h3 style="margin:0 0 8px; color:#0f172a; font-size:15px; font-weight:700;">Dear ${name},</h3>
+      <p style="margin:0; font-size:14px; color:#475569; line-height:1.65;">
+        Thank you for joining SmartOdisha. Your account is now active, connecting you directly with verified regional sellers and curated brands with dependable delivery across Odisha.
       </p>
     </div>
 
     <!-- Feature Grid -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px;">
       <tr>
-        <td width="50%" valign="top" style="padding-right:8px; padding-bottom:16px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
-            <div style="font-size:24px; margin-bottom:8px;">🚚</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">Express Delivery</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Direct doorstep shipments across Odisha with live courier tracking.</div>
+        <td width="50%" valign="top" style="padding-right:7px; padding-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:16px;">
+            <div style="font-size:10px; font-weight:800; color:#64748b; letter-spacing:0.14em; margin-bottom:6px;">01 &middot; LOGISTICS</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Express Delivery</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Direct doorstep shipping across Odisha with live tracking updates.</div>
           </div>
         </td>
-        <td width="50%" valign="top" style="padding-left:8px; padding-bottom:16px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
-            <div style="font-size:24px; margin-bottom:8px;">🎨</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">100% Authentic</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Handcrafted handlooms, regional specialties, and quality products.</div>
+        <td width="50%" valign="top" style="padding-left:7px; padding-bottom:14px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:16px;">
+            <div style="font-size:10px; font-weight:800; color:#64748b; letter-spacing:0.14em; margin-bottom:6px;">02 &middot; QUALITY</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Verified Catalogue</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Authentic regional products and reviewed listings from trusted merchants.</div>
           </div>
         </td>
       </tr>
       <tr>
-        <td width="50%" valign="top" style="padding-right:8px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
-            <div style="font-size:24px; margin-bottom:8px;">💳</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">Safe Payments</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Encrypted UPI, credit/debit cards, netbanking, and Cash on Delivery.</div>
+        <td width="50%" valign="top" style="padding-right:7px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:16px;">
+            <div style="font-size:10px; font-weight:800; color:#64748b; letter-spacing:0.14em; margin-bottom:6px;">03 &middot; CHECKOUT</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Secure Payments</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Encrypted UPI, cards, netbanking, and Cash on Delivery options.</div>
           </div>
         </td>
-        <td width="50%" valign="top" style="padding-left:8px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; height:100%;">
-            <div style="font-size:24px; margin-bottom:8px;">💬</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">24x7 Customer Care</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5;">Dedicated support team ready to assist with orders and inquiries.</div>
+        <td width="50%" valign="top" style="padding-left:7px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:16px;">
+            <div style="font-size:10px; font-weight:800; color:#64748b; letter-spacing:0.14em; margin-bottom:6px;">04 &middot; ASSISTANCE</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Dedicated Support</div>
+            <div style="font-size:12px; color:#64748b; line-height:1.5;">Responsive support team available for all order and delivery inquiries.</div>
           </div>
         </td>
       </tr>
@@ -431,14 +426,14 @@ export const sendUserWelcomeEmail = async (email, name = "Customer") => {
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Welcome to SmartOdisha, ${name}! Start exploring authentic products and fast delivery today.`,
-    badgeText: "NEW MEMBER WELCOME ✨",
-    badgeColor: "#4f46e5",
-    badgeBg: "#eef2ff",
-    heading: `Welcome to SmartOdisha, ${name}!`,
-    subheading: "Your account is active. Discover authentic collections and exclusive offers.",
+    previewText: `Welcome to SmartOdisha, ${name}. Your account is ready.`,
+    badgeText: "ACCOUNT ACTIVATED",
+    badgeColor: "#1e293b",
+    badgeBg: "#f1f5f9",
+    heading: `Welcome to ${COMPANY_NAME}, ${name}`,
+    subheading: "Your account is active and ready for shopping.",
     bodyHtml,
-    ctaText: "Start Shopping Now 🛍️",
+    ctaText: "Explore Catalogue",
     ctaUrl: `${FRONTEND_URL}/`
   });
 
@@ -500,58 +495,61 @@ export const sendCustomerOrderConfirmationEmail = async (order) => {
 
   const addr = order.shippingAddress || {};
   const addrText = [addr.line1, addr.line2, addr.city, addr.state, addr.pincode].filter(Boolean).join(", ");
+  const trackingInfo = resolveOrderTrackingInfo(order);
+  const carrierName = trackingInfo.provider === "SHADOWFAX" ? "Shadowfax Express" : "Delhivery Express";
+  const paymentLabel = order.paymentMethod === "COD" ? "Cash on Delivery" : `Online Prepaid (${order.paymentMethod || "Verified"})`;
 
   const bodyHtml = `
     <!-- Order Highlight Card -->
-    <div style="background:#090d16; border-radius:20px; padding:22px; margin-bottom:26px; border:1px solid #1e293b;">
+    <div style="background:#0f172a; border-radius:14px; padding:20px 22px; margin-bottom:24px; border:1px solid #1e293b;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td>
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Order Number</div>
-            <div style="font-size:20px; font-weight:900; color:#ffffff; margin-top:2px; font-family:monospace;">#${orderNum}</div>
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:#94a3b8;">Order Reference</div>
+            <div style="font-size:19px; font-weight:800; color:#ffffff; margin-top:3px; font-family:'Courier New',Courier,monospace;">#${orderNum}</div>
           </td>
           <td align="right">
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Total Amount</div>
-            <div style="font-size:22px; font-weight:900; color:#4ade80; margin-top:2px;">₹${Number(grandTotal).toLocaleString("en-IN")}</div>
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:#94a3b8;">Order Total</div>
+            <div style="font-size:21px; font-weight:800; color:#4ade80; margin-top:3px;">₹${Number(grandTotal).toLocaleString("en-IN")}</div>
           </td>
         </tr>
       </table>
     </div>
 
     <!-- Items Section -->
-    <div style="margin-bottom:28px;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:12px;">Items in Your Order</div>
+    <div style="margin-bottom:24px;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#64748b; margin-bottom:10px;">Order Items</div>
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         ${itemsHtml}
       </table>
     </div>
 
     <!-- Price Breakdown Card -->
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:18px; padding:20px; margin-bottom:26px;">
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; margin-bottom:22px;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
-          <td style="font-size:13px; color:#64748b; padding-bottom:8px; font-weight:600;">Items Subtotal</td>
-          <td align="right" style="font-size:13px; color:#0f172a; padding-bottom:8px; font-weight:800;">₹${Number(subtotal).toLocaleString("en-IN")}</td>
+          <td style="font-size:13px; color:#64748b; padding-bottom:8px; font-weight:500;">Items Subtotal</td>
+          <td align="right" style="font-size:13px; color:#0f172a; padding-bottom:8px; font-weight:700;">₹${Number(subtotal).toLocaleString("en-IN")}</td>
         </tr>
         ${discount > 0 ? `
           <tr>
-            <td style="font-size:13px; color:#16a34a; padding-bottom:8px; font-weight:700;">Coupon Discount (${order.couponCode || 'APPLIED'})</td>
-            <td align="right" style="font-size:13px; color:#16a34a; padding-bottom:8px; font-weight:800;">-₹${Number(discount).toLocaleString("en-IN")}</td>
+            <td style="font-size:13px; color:#15803d; padding-bottom:8px; font-weight:600;">Coupon Discount (${order.couponCode || 'APPLIED'})</td>
+            <td align="right" style="font-size:13px; color:#15803d; padding-bottom:8px; font-weight:700;">-₹${Number(discount).toLocaleString("en-IN")}</td>
           </tr>
         ` : ""}
         <tr>
-          <td style="font-size:13px; color:#64748b; padding-bottom:8px; font-weight:600;">Delivery & Handling</td>
-          <td align="right" style="font-size:13px; color:#0f172a; padding-bottom:8px; font-weight:800;">${shipping > 0 ? `₹${Number(shipping).toLocaleString("en-IN")}` : '<span style="color:#16a34a;">FREE</span>'}</td>
+          <td style="font-size:13px; color:#64748b; padding-bottom:8px; font-weight:500;">Shipping &amp; Handling</td>
+          <td align="right" style="font-size:13px; color:#0f172a; padding-bottom:8px; font-weight:700;">${shipping > 0 ? `₹${Number(shipping).toLocaleString("en-IN")}` : '<span style="color:#15803d;">Complimentary</span>'}</td>
         </tr>
         <tr>
-          <td style="padding-top:12px; border-top:1px solid #e2e8f0; font-size:15px; font-weight:900; color:#0f172a;">Grand Total</td>
-          <td align="right" style="padding-top:12px; border-top:1px solid #e2e8f0; font-size:18px; font-weight:900; color:#4f46e5;">₹${Number(grandTotal).toLocaleString("en-IN")}</td>
+          <td style="padding-top:12px; border-top:1px solid #e2e8f0; font-size:14px; font-weight:800; color:#0f172a;">Grand Total</td>
+          <td align="right" style="padding-top:12px; border-top:1px solid #e2e8f0; font-size:17px; font-weight:800; color:#0f172a;">₹${Number(grandTotal).toLocaleString("en-IN")}</td>
         </tr>
         ${order.paymentMethod === "COD" && codDue > 0 ? `
           <tr>
             <td colspan="2" style="padding-top:12px;">
-              <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:10px; padding:10px 14px; font-size:12px; color:#92400e; font-weight:700;">
-                💵 Balance to Pay on Delivery: <strong>₹${Number(codDue).toLocaleString("en-IN")}</strong>
+              <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400e; font-weight:600;">
+                Balance payable on delivery: <strong>₹${Number(codDue).toLocaleString("en-IN")}</strong>
               </div>
             </td>
           </tr>
@@ -560,20 +558,20 @@ export const sendCustomerOrderConfirmationEmail = async (order) => {
     </div>
 
     <!-- Shipping Address & Payment Card -->
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:18px; padding:20px;">
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td valign="top" width="55%" style="padding-right:14px;">
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#94a3b8; margin-bottom:4px;">Delivery Address</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a;">${customerName}</div>
-            <div style="font-size:12px; color:#64748b; line-height:1.5; margin-top:2px;">${addrText || "Address on file"}</div>
-            ${order.customer?.phone ? `<div style="font-size:12px; color:#64748b; margin-top:4px;">📞 ${order.customer.phone}</div>` : ""}
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:5px;">Delivery Address</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a;">${customerName}</div>
+            <div style="font-size:12px; color:#475569; line-height:1.5; margin-top:2px;">${addrText || "Address on file"}</div>
+            ${order.customer?.phone ? `<div style="font-size:12px; color:#475569; margin-top:4px;">Phone: ${order.customer.phone}</div>` : ""}
           </td>
           <td valign="top" width="45%" style="border-left:1px solid #e2e8f0; padding-left:14px;">
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#94a3b8; margin-bottom:4px;">Payment Method</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a;">${order.paymentMethod === "COD" ? "Cash on Delivery" : "Online Pre-paid (Cashfree)"}</div>
-            <div style="font-size:11px; color:#16a34a; font-weight:700; margin-top:4px;">● Payment ${order.paymentStatus}</div>
-            <div style="font-size:10px; color:#94a3b8; margin-top:8px; font-weight:700; text-transform:uppercase;">Carrier: Delhivery Express</div>
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:5px;">Payment &amp; Dispatch</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a;">${paymentLabel}</div>
+            <div style="font-size:11px; color:#15803d; font-weight:700; margin-top:4px;">Status: ${order.paymentStatus}</div>
+            <div style="font-size:11px; color:#64748b; margin-top:6px; font-weight:600;">Carrier: ${carrierName}</div>
           </td>
         </tr>
       </table>
@@ -581,14 +579,14 @@ export const sendCustomerOrderConfirmationEmail = async (order) => {
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Your SmartOdisha order #${orderNum} is confirmed! Total: ₹${grandTotal}. Track live status inside.`,
-    badgeText: "ORDER CONFIRMED 🎉",
-    badgeColor: "#16a34a",
+    previewText: `Order #${orderNum} confirmed. Total: ₹${grandTotal}.`,
+    badgeText: "ORDER CONFIRMED",
+    badgeColor: "#15803d",
     badgeBg: "#f0fdf4",
-    heading: `Thank you for your order, ${customerName}!`,
-    subheading: `Your order #${orderNum} has been received and our verified seller is preparing it for shipment.`,
+    heading: `Order Confirmed, ${customerName}`,
+    subheading: `Your order #${orderNum} has been received and is being prepared for dispatch.`,
     bodyHtml,
-    ctaText: "Track Your Order 🚚",
+    ctaText: "View Order Status",
     ctaUrl: `${FRONTEND_URL}/orders`
   });
 
@@ -602,26 +600,26 @@ export const sendSellerNewOrderAlertEmail = async (sellerEmail, sellerName = "Se
   if (!sellerEmail || !order) return;
 
   const orderNum = order.orderNumber || String(order._id).slice(-8).toUpperCase();
-  const subject = `🚨 Action Required: New Order #${orderNum} Received! - ${COMPANY_NAME}`;
+  const subject = `New Order #${orderNum} Requires Fulfillment | ${COMPANY_NAME}`;
 
   const totalQty = (order.items || []).reduce((s, it) => s + (it.quantity || 1), 0);
   const sellerPayout = order.storeRevenue || order.items.reduce((s, it) => s + (it.originalStorePrice * it.quantity), 0);
 
   const itemsRows = (order.items || []).map(it => {
     const attrText = it.attributes && typeof it.attributes === 'object'
-      ? Object.entries(it.attributes).map(([k, v]) => `${k}: ${v}`).join(" • ")
+      ? Object.entries(it.attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")
       : (it.variantSku ? `SKU: ${it.variantSku}` : "");
 
     const productUrl = it.product ? `${FRONTEND_URL}/products/${it.product}` : `${FRONTEND_URL}/business/products`;
 
     return `
       <tr>
-        <td style="padding:10px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:700; color:#0f172a;">
+        <td style="padding:10px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:600; color:#0f172a;">
           <a href="${productUrl}" target="_blank" style="color:#0f172a; text-decoration:none; font-weight:700;">${it.name}</a>
-          ${attrText ? `<div style="font-size:11px; font-weight:600; color:#64748b; margin-top:2px;">${attrText}</div>` : ""}
+          ${attrText ? `<div style="font-size:11px; font-weight:500; color:#64748b; margin-top:2px;">${attrText}</div>` : ""}
         </td>
-        <td align="center" style="padding:10px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:800; color:#0f172a;">
-          <span style="background:#eef2ff; color:#4f46e5; padding:3px 10px; border-radius:999px;">${it.quantity}</span>
+        <td align="center" style="padding:10px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:700; color:#0f172a;">
+          <span style="background:#f1f5f9; color:#0f172a; padding:3px 10px; border-radius:999px;">${it.quantity}</span>
         </td>
       </tr>
     `;
@@ -632,53 +630,53 @@ export const sendSellerNewOrderAlertEmail = async (sellerEmail, sellerName = "Se
 
   const bodyHtml = `
     <!-- Seller Payout Highlight Card -->
-    <div style="background:linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); border-radius:20px; padding:24px; margin-bottom:24px; color:#ffffff;">
+    <div style="background:linear-gradient(135deg, #0b1120 0%, #172033 100%); border-radius:14px; padding:22px; margin-bottom:22px; color:#ffffff;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td>
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.18em; text-transform:uppercase; color:#cbd5e1;">Your Estimated Earnings</div>
-            <div style="font-size:28px; font-weight:900; color:#facc15; margin-top:2px;">₹${Number(sellerPayout).toLocaleString("en-IN")}</div>
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:#94a3b8;">Estimated Earnings</div>
+            <div style="font-size:26px; font-weight:800; color:#facc15; margin-top:3px;">₹${Number(sellerPayout).toLocaleString("en-IN")}</div>
           </td>
           <td align="right">
-            <div style="font-size:10px; font-weight:800; letter-spacing:0.18em; text-transform:uppercase; color:#cbd5e1;">Order Number</div>
-            <div style="font-size:18px; font-weight:900; color:#ffffff; font-family:monospace; margin-top:2px;">#${orderNum}</div>
+            <div style="font-size:10px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:#94a3b8;">Order Reference</div>
+            <div style="font-size:18px; font-weight:800; color:#ffffff; font-family:'Courier New',Courier,monospace; margin-top:3px;">#${orderNum}</div>
           </td>
         </tr>
       </table>
     </div>
 
     <!-- Quick Stats Grid -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:22px;">
       <tr>
         <td width="33%" style="padding-right:6px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;">
-            <div style="font-size:10px; font-weight:700; color:#94a3b8; text-transform:uppercase;">Total Items</div>
-            <div style="font-size:16px; font-weight:900; color:#0f172a; margin-top:2px;">${totalQty}</div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; text-align:center;">
+            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Items</div>
+            <div style="font-size:16px; font-weight:800; color:#0f172a; margin-top:3px;">${totalQty}</div>
           </div>
         </td>
         <td width="33%" style="padding:0 3px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;">
-            <div style="font-size:10px; font-weight:700; color:#94a3b8; text-transform:uppercase;">Destination</div>
-            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-top:4px;">${destCity} ${destPin ? `(${destPin})` : ''}</div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; text-align:center;">
+            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Destination</div>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-top:4px;">${destCity} ${destPin ? `(${destPin})` : ''}</div>
           </div>
         </td>
         <td width="33%" style="padding-left:6px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;">
-            <div style="font-size:10px; font-weight:700; color:#94a3b8; text-transform:uppercase;">Payment</div>
-            <div style="font-size:13px; font-weight:800; color:#16a34a; margin-top:4px;">${order.paymentMethod}</div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; text-align:center;">
+            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Payment</div>
+            <div style="font-size:13px; font-weight:700; color:#15803d; margin-top:4px;">${order.paymentMethod}</div>
           </div>
         </td>
       </tr>
     </table>
 
     <!-- Packing Checklist -->
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:20px; margin-bottom:24px;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:12px;">Items to Pack & Prepare:</div>
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; margin-bottom:22px;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#64748b; margin-bottom:10px;">Packing Checklist</div>
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <thead>
           <tr>
-            <th align="left" style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; padding-bottom:8px; border-bottom:2px solid #e2e8f0;">Product Title</th>
-            <th align="center" style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; padding-bottom:8px; border-bottom:2px solid #e2e8f0;">Qty</th>
+            <th align="left" style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; padding-bottom:8px; border-bottom:1px solid #e2e8f0;">Product</th>
+            <th align="center" style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; padding-bottom:8px; border-bottom:1px solid #e2e8f0;">Qty</th>
           </tr>
         </thead>
         <tbody>
@@ -688,20 +686,20 @@ export const sendSellerNewOrderAlertEmail = async (sellerEmail, sellerName = "Se
     </div>
 
     <!-- Fulfillment Instructions -->
-    <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:16px; padding:16px; font-size:12px; color:#92400e; line-height:1.6;">
-      📦 <strong>Next Steps:</strong> Log into your Seller Portal, verify the stock, click <strong>"Print Shipping Label"</strong>, attach the shipping barcode to the package, and hand it over to the courier pickup agent.
+    <div style="background:#fffbeb; border:1px solid #fde68a; border-left:3px solid #d97706; border-radius:10px; padding:15px 16px; font-size:12px; color:#92400e; line-height:1.6;">
+      <strong>Next Steps:</strong> Sign in to your Seller Portal, confirm item availability, generate the shipping label, affix the barcode clearly, and schedule courier dispatch.
     </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `New Order #${orderNum}! You have ${totalQty} items to pack. Payout: ₹${sellerPayout}.`,
-    badgeText: "NEW ORDER ALERT ⚡",
-    badgeColor: "#ea580c",
+    previewText: `New Order #${orderNum} (${totalQty} items). Estimated earnings: ₹${sellerPayout}.`,
+    badgeText: "NEW ORDER RECEIVED",
+    badgeColor: "#c2410c",
     badgeBg: "#fff7ed",
-    heading: `New Order Received!`,
-    subheading: `Hi ${sellerName}, you have received a new purchase. Please fulfill this order promptly.`,
+    heading: `New Order #${orderNum}`,
+    subheading: `Dear ${sellerName}, a new purchase has been placed. Please review and prepare it for dispatch.`,
     bodyHtml,
-    ctaText: "Open Seller Hub to Fulfill 📦",
+    ctaText: "Manage Order in Seller Hub",
     ctaUrl: `${FRONTEND_URL}/business/orders`
   });
 
@@ -720,15 +718,15 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
   const waybill = trackingInfo.waybill;
   const trackingUrl = trackingInfo.trackingUrl;
   const courierBrand = trackingInfo.provider === "SHADOWFAX" ? "Shadowfax Express" : "Delhivery Express";
-  const courierBadge = trackingInfo.provider === "SHADOWFAX" ? "SHADOWFAX EXPRESS" : "DELHIVERY B2C EXPRESS";
+  const courierBadge = trackingInfo.provider === "SHADOWFAX" ? "SHADOWFAX EXPRESS" : "DELHIVERY EXPRESS";
   const courierExec = trackingInfo.provider === "SHADOWFAX" ? "Shadowfax" : "Delhivery";
 
   let badgeText = "ORDER UPDATE";
-  let badgeColor = "#4f46e5";
-  let badgeBg = "#eef2ff";
+  let badgeColor = "#1e293b";
+  let badgeBg = "#f1f5f9";
   let heading = `Order Update: #${orderNum}`;
   let subheading = `Your order status has been updated.`;
-  let subject = `Update on your SmartOdisha Order #${orderNum}`;
+  let subject = `Order #${orderNum} Status Update | ${COMPANY_NAME}`;
   let ctaText = "View Order Details";
   let ctaUrl = `${FRONTEND_URL}/orders`;
 
@@ -736,87 +734,87 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
 
   switch (targetStatus) {
     case "CONFIRMED":
-      subject = `🎉 Order Confirmed! SmartOdisha #${orderNum}`;
-      badgeText = "ORDER CONFIRMED 🎉";
-      badgeColor = "#16a34a";
+      subject = `Order #${orderNum} Confirmed | ${COMPANY_NAME}`;
+      badgeText = "ORDER CONFIRMED";
+      badgeColor = "#15803d";
       badgeBg = "#f0fdf4";
-      heading = "Your Order is Confirmed!";
-      subheading = `Thank you, ${customerName}! Your order #${orderNum} has been confirmed and the seller is preparing your package.`;
-      ctaText = "View Order Details 📄";
+      heading = "Order Confirmed";
+      subheading = `Thank you, ${customerName}. Order #${orderNum} has been confirmed and is now being prepared for shipment.`;
+      ctaText = "View Order Details";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:14px; font-weight:800; color:#166534; margin-bottom:4px;">✅ Order Verified & Assigned</div>
-          <div style="font-size:12px; color:#15803d; line-height:1.5;">
-            The seller has accepted your order and our fulfillment team is scheduling courier logistics pickup for your shipment.
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-left:3px solid #15803d; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#166534; margin-bottom:4px;">Order Verified &amp; Assigned</div>
+          <div style="font-size:12px; color:#15803d; line-height:1.55;">
+            The seller has accepted your order and courier pickup is being arranged.
           </div>
         </div>
       `;
       break;
 
     case "PROCESSING":
-      subject = `⚙️ Preparing Your Order: SmartOdisha #${orderNum}`;
-      badgeText = "ORDER PROCESSING ⚙️";
-      badgeColor = "#4f46e5";
-      badgeBg = "#eef2ff";
-      heading = "Your Items are Being Prepared";
-      subheading = `Hi ${customerName}, the seller has started picking and quality-checking your items for order #${orderNum}.`;
-      ctaText = "View Order Status 🔍";
+      subject = `Order #${orderNum} Is Being Prepared | ${COMPANY_NAME}`;
+      badgeText = "PROCESSING";
+      badgeColor = "#334155";
+      badgeBg = "#f1f5f9";
+      heading = "Your Order Is Being Prepared";
+      subheading = `Dear ${customerName}, our seller is picking and inspecting the items in order #${orderNum}.`;
+      ctaText = "View Order Status";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:14px; font-weight:800; color:#4338ca; margin-bottom:4px;">🔍 Assembly & Quality Inspection</div>
-          <div style="font-size:12px; color:#3730a3; line-height:1.5;">
-            Your items are undergoing authentic quality inspection prior to packaging. We'll alert you the moment they are boxed!
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #334155; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Quality Inspection in Progress</div>
+          <div style="font-size:12px; color:#475569; line-height:1.55;">
+            Your items are undergoing quality verification prior to packaging. We will notify you once packed.
           </div>
         </div>
       `;
       break;
 
     case "PACKED":
-      subject = `📦 Order Packed & Ready! SmartOdisha #${orderNum}`;
-      badgeText = "PACKED & READY 📦";
-      badgeColor = "#0891b2";
+      subject = `Order #${orderNum} Packed & Ready for Dispatch | ${COMPANY_NAME}`;
+      badgeText = "PACKED & READY";
+      badgeColor = "#0e7490";
       badgeBg = "#ecfeff";
-      heading = "Your Package is Packed!";
-      subheading = `Great news, ${customerName}! Your order #${orderNum} is safely packed and waiting for courier pickup.`;
-      ctaText = "Track Order 🚚";
+      heading = "Your Order Is Packed";
+      subheading = `Dear ${customerName}, order #${orderNum} is securely packed and awaiting courier pickup.`;
+      ctaText = "Track Order";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#ecfeff; border:1px solid #a5f3fc; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:14px; font-weight:800; color:#155e75; margin-bottom:4px;">📦 Sealed and Ready for Courier Handover</div>
-          <div style="font-size:12px; color:#0e7490; line-height:1.5;">
-            The shipping label with barcode has been attached. The courier dispatch executive will pick up your parcel shortly.
+        <div style="background:#ecfeff; border:1px solid #a5f3fc; border-left:3px solid #0e7490; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#155e75; margin-bottom:4px;">Sealed for Courier Handover</div>
+          <div style="font-size:12px; color:#0e7490; line-height:1.55;">
+            Your shipping label has been generated and affixed. Courier pickup will be completed shortly.
           </div>
         </div>
       `;
       break;
 
     case "SHIPPED":
-      subject = `🚚 Order Dispatched! SmartOdisha #${orderNum} is on the way`;
-      badgeText = "DISPATCHED & IN TRANSIT 🚚";
-      badgeColor = "#2563eb";
+      subject = `Order #${orderNum} Dispatched via ${courierBrand} | ${COMPANY_NAME}`;
+      badgeText = "DISPATCHED";
+      badgeColor = "#1d4ed8";
       badgeBg = "#eff6ff";
-      heading = "Your Order is on the Way!";
-      subheading = `Great news, ${customerName}! Your package has been handed over to ${courierBrand} for fast delivery.`;
-      ctaText = "Track Package Live 📍";
+      heading = "Your Order Is in Transit";
+      subheading = `Dear ${customerName}, order #${orderNum} has been handed over to ${courierBrand} for delivery.`;
+      ctaText = "Track Shipment";
       ctaUrl = trackingUrl || `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#090d16; border-radius:18px; padding:22px; margin-bottom:24px; color:#ffffff; border:1px solid #1e293b;">
+        <div style="background:#0f172a; border-radius:12px; padding:20px; margin-bottom:22px; color:#ffffff; border:1px solid #1e293b;">
           <table width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
               <td>
-                <div style="font-size:10px; font-weight:800; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Courier Partner</div>
-                <div style="font-size:16px; font-weight:900; color:#38bdf8; margin-top:2px;">${courierBadge}</div>
+                <div style="font-size:10px; font-weight:700; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Logistics Partner</div>
+                <div style="font-size:15px; font-weight:800; color:#ffffff; margin-top:3px;">${courierBadge}</div>
               </td>
               ${waybill ? `
                 <td align="right">
-                  <div style="font-size:10px; font-weight:800; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Waybill / AWB No.</div>
-                  <div style="font-size:16px; font-weight:900; color:#4ade80; font-family:monospace; margin-top:2px;">
+                  <div style="font-size:10px; font-weight:700; letter-spacing:0.15em; text-transform:uppercase; color:#94a3b8;">Waybill / AWB No.</div>
+                  <div style="font-size:15px; font-weight:800; color:#4ade80; font-family:'Courier New',Courier,monospace; margin-top:3px;">
                     ${trackingUrl ? `<a href="${trackingUrl}" target="_blank" style="color:#4ade80; text-decoration:underline;">${waybill}</a>` : waybill}
                   </div>
                 </td>
@@ -828,82 +826,81 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       break;
 
     case "OUT_FOR_DELIVERY":
-      subject = `🛵 Out for Delivery Today! SmartOdisha #${orderNum}`;
-      badgeText = "ARRIVING TODAY 🛵";
-      badgeColor = "#d97706";
+      subject = `Order #${orderNum} Is Out for Delivery | ${COMPANY_NAME}`;
+      badgeText = "OUT FOR DELIVERY";
+      badgeColor = "#b45309";
       badgeBg = "#fffbeb";
-      heading = "Your Package Arrives Today!";
-      subheading = `The ${courierExec} delivery executive is out with your package and will deliver it today.`;
-      ctaText = "Track Delivery Executive 📍";
+      heading = "Arriving Today";
+      subheading = `The ${courierExec} delivery executive is on the way with order #${orderNum}.`;
+      ctaText = "Track Delivery";
       ctaUrl = trackingUrl || `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:14px; font-weight:800; color:#92400e; margin-bottom:4px;">📦 Expected Delivery: Today</div>
-          <div style="font-size:12px; color:#78350f; line-height:1.5;">
+        <div style="background:#fffbeb; border:1px solid #fde68a; border-left:3px solid #b45309; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#92400e; margin-bottom:4px;">Scheduled for Delivery Today</div>
+          <div style="font-size:12px; color:#78350f; line-height:1.55;">
             Please ensure someone is available at the delivery address to receive the parcel.
-            ${order.paymentMethod === "COD" && order.codDueAmount > 0 ? `<br/><br/>💵 <strong>Cash on Delivery Reminder:</strong> Please keep <strong>₹${Number(order.codDueAmount).toLocaleString("en-IN")}</strong> ready in cash or UPI for the courier agent.` : ""}
+            ${order.paymentMethod === "COD" && order.codDueAmount > 0 ? `<br/><br/><strong>Cash on Delivery Balance:</strong> Please keep <strong>₹${Number(order.codDueAmount).toLocaleString("en-IN")}</strong> ready in cash or UPI for the delivery agent.` : ""}
           </div>
         </div>
       `;
       break;
 
     case "DELIVERED":
-      subject = `✨ Order Delivered! SmartOdisha #${orderNum}`;
-      badgeText = "DELIVERED SUCCESSFULLY ✨";
-      badgeColor = "#16a34a";
+      subject = `Order #${orderNum} Delivered | ${COMPANY_NAME}`;
+      badgeText = "DELIVERED";
+      badgeColor = "#15803d";
       badgeBg = "#f0fdf4";
-      heading = "Your Package has been Delivered!";
-      subheading = `We hope you love your purchase from SmartOdisha. Thank you for shopping with us!`;
-      ctaText = "Rate Your Purchase ⭐";
+      heading = "Order Delivered";
+      subheading = `Your order #${orderNum} has been delivered. Thank you for shopping with ${COMPANY_NAME}.`;
+      ctaText = "Review Your Order";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:18px; padding:20px; margin-bottom:24px; text-align:center;">
-          <div style="font-size:36px; margin-bottom:8px;">🎁</div>
-          <div style="font-size:15px; font-weight:900; color:#166534; margin-bottom:4px;">Delivered by ${courierBrand}</div>
-          <div style="font-size:12px; color:#15803d;">We would love to hear your feedback on the products you received!</div>
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:20px; margin-bottom:22px; text-align:center;">
+          <div style="font-size:14px; font-weight:800; color:#166534; margin-bottom:4px;">Successfully Delivered by ${courierBrand}</div>
+          <div style="font-size:12px; color:#15803d;">We welcome your feedback on the products you received.</div>
         </div>
       `;
       break;
 
     case "RETURNED":
-      subject = `↩️ Return Processed: SmartOdisha #${orderNum}`;
-      badgeText = "RETURN PROCESSED ↩️";
-      badgeColor = "#64748b";
+      subject = `Return Received for Order #${orderNum} | ${COMPANY_NAME}`;
+      badgeText = "RETURN PROCESSED";
+      badgeColor = "#475569";
       badgeBg = "#f1f5f9";
       heading = "Return Package Received";
-      subheading = `Your returned parcel for order #${orderNum} has been received back at the facility.`;
-      ctaText = "View Orders 📦";
+      subheading = `The returned shipment for order #${orderNum} has been received at our facility.`;
+      ctaText = "View Orders";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:14px; font-weight:800; color:#334155; margin-bottom:4px;">📦 Return Received & Checked</div>
-          <div style="font-size:12px; color:#475569; line-height:1.5;">
-            The items have been verified upon return. Any applicable refunds or wallet credits are being processed per policy.
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #475569; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">Return Received &amp; Verified</div>
+          <div style="font-size:12px; color:#475569; line-height:1.55;">
+            The returned items have been inspected. Any applicable refund will be processed per our return policy.
           </div>
         </div>
       `;
       break;
 
     case "CANCELLED":
-      subject = `❌ Order Cancelled: SmartOdisha #${orderNum}`;
+      subject = `Order #${orderNum} Cancelled | ${COMPANY_NAME}`;
       badgeText = "ORDER CANCELLED";
-      badgeColor = "#dc2626";
+      badgeColor = "#b91c1c";
       badgeBg = "#fef2f2";
-      heading = "Your Order has been Cancelled";
-      subheading = `Order #${orderNum} has been cancelled.`;
+      heading = "Order Cancelled";
+      subheading = `Order #${orderNum} has been cancelled as confirmed below.`;
       ctaText = "Visit Storefront";
       ctaUrl = `${FRONTEND_URL}/`;
 
       statusCardContent = `
-        <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:13px; font-weight:800; color:#991b1b; margin-bottom:4px;">Reason for Cancellation:</div>
-          <div style="font-size:12px; color:#b91c1c; line-height:1.5;">${customDetails.reason || order.refundReason || "Cancelled upon request"}</div>
+        <div style="background:#fef2f2; border:1px solid #fecaca; border-left:3px solid #b91c1c; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#991b1b; margin-bottom:4px;">Cancellation Reason</div>
+          <div style="font-size:12px; color:#7f1d1d; line-height:1.55;">${customDetails.reason || order.refundReason || "Cancelled upon request"}</div>
           ${order.refundAmount > 0 ? `
-            <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fee2e2; font-size:12px; color:#991b1b;">
-              💰 <strong>Refund Status:</strong> A refund of <strong>₹${Number(order.refundAmount).toLocaleString("en-IN")}</strong> has been initiated to your original payment method. It usually reflects within 2-5 business days.
+            <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fecaca; font-size:12px; color:#991b1b;">
+              <strong>Refund Initiated:</strong> A refund of <strong>₹${Number(order.refundAmount).toLocaleString("en-IN")}</strong> has been initiated to your original payment method and typically settles within 2-5 business days.
             </div>
           ` : ""}
         </div>
@@ -911,19 +908,19 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
       break;
 
     case "CANCEL_REJECTED":
-      subject = `Cancellation Request Declined: SmartOdisha #${orderNum}`;
+      subject = `Cancellation Request Declined: Order #${orderNum} | ${COMPANY_NAME}`;
       badgeText = "CANCELLATION DECLINED";
-      badgeColor = "#d97706";
-      badgeBg = "#fef3c7";
+      badgeColor = "#b45309";
+      badgeBg = "#fffbeb";
       heading = "Cancellation Request Update";
       subheading = `Your cancellation request for order #${orderNum} was declined after review. Your order remains active.`;
       ctaText = "View Order Details";
       ctaUrl = `${FRONTEND_URL}/orders`;
 
       statusCardContent = `
-        <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:18px; padding:20px; margin-bottom:24px;">
-          <div style="font-size:13px; font-weight:800; color:#92400e; margin-bottom:4px;">Review Note:</div>
-          <div style="font-size:12px; color:#78350f; line-height:1.5;">${customDetails.adminNote || customDetails.reason || "Your order is already under processing or cannot be cancelled at this stage."}</div>
+        <div style="background:#fffbeb; border:1px solid #fde68a; border-left:3px solid #b45309; border-radius:12px; padding:18px; margin-bottom:22px;">
+          <div style="font-size:13px; font-weight:700; color:#92400e; margin-bottom:4px;">Review Note</div>
+          <div style="font-size:12px; color:#78350f; line-height:1.55;">${customDetails.adminNote || customDetails.reason || "Your order is already under processing or cannot be cancelled at this stage."}</div>
         </div>
       `;
       break;
@@ -973,31 +970,31 @@ export const sendCustomerOrderStatusUpdateEmail = async (order, targetStatus, cu
  * 6. Password Changed Security Confirmation Email
  */
 export const sendPasswordChangedEmail = async (email, name = "User") => {
-  const subject = `Security Alert: Your Password Has Been Changed - ${COMPANY_NAME}`;
+  const subject = `Security Alert: Password Updated | ${COMPANY_NAME}`;
 
   const bodyHtml = `
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:18px; padding:22px; margin-bottom:24px;">
-      <h3 style="margin:0 0 8px; color:#0f172a; font-size:15px; font-weight:800;">Hi ${name},</h3>
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:20px;">
+      <h3 style="margin:0 0 8px; color:#0f172a; font-size:15px; font-weight:700;">Dear ${name},</h3>
       <p style="margin:0; font-size:13px; color:#475569; line-height:1.6;">
-        Your password for your SmartOdisha account was successfully updated on <strong>${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</strong>.
+        The password for your SmartOdisha account was successfully changed on <strong>${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</strong>.
       </p>
     </div>
 
-    <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:16px; padding:16px; font-size:12px; color:#991b1b; line-height:1.6;">
-      ⚠️ <strong>Didn't make this change?</strong><br/>
-      If you did not initiate this change, your account may be compromised. Please reset your password immediately or reach out to our emergency support at <a href="mailto:${SUPPORT_EMAIL}" style="color:#b91c1c; font-weight:800;">${SUPPORT_EMAIL}</a>.
+    <div style="background:#fef2f2; border:1px solid #fecaca; border-left:3px solid #b91c1c; border-radius:10px; padding:16px; font-size:12px; color:#991b1b; line-height:1.6;">
+      <strong>Did not authorize this change?</strong><br/>
+      If you did not request this update, reset your password immediately and contact support at <a href="mailto:${SUPPORT_EMAIL}" style="color:#b91c1c; font-weight:700;">${SUPPORT_EMAIL}</a>.
     </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Your SmartOdisha account password was successfully changed.`,
-    badgeText: "SECURITY CONFIRMATION 🛡️",
-    badgeColor: "#16a34a",
+    previewText: `Your SmartOdisha account password has been updated.`,
+    badgeText: "SECURITY CONFIRMATION",
+    badgeColor: "#15803d",
     badgeBg: "#f0fdf4",
-    heading: "Password Changed Successfully",
-    subheading: "Your security credentials have been updated.",
+    heading: "Password Updated",
+    subheading: "Your account credentials were changed successfully.",
     bodyHtml,
-    ctaText: "Login to Your Account",
+    ctaText: "Sign In to Your Account",
     ctaUrl: `${FRONTEND_URL}/login`
   });
 
@@ -1008,36 +1005,36 @@ export const sendPasswordChangedEmail = async (email, name = "User") => {
  * 7. Seller Approval Greeting
  */
 export const sendSellerGreeting = async (email, sellerName = "Seller Partner") => {
-  const subject = `🎉 Congratulations, ${sellerName}! Your Store is Approved on ${COMPANY_NAME}`;
+  const subject = `Seller Store Approved: ${sellerName} | ${COMPANY_NAME}`;
 
   const bodyHtml = `
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:20px; padding:24px; margin-bottom:24px;">
-      <h3 style="margin:0 0 8px; color:#0f172a; font-size:16px; font-weight:800;">Welcome to the Seller Family!</h3>
-      <p style="margin:0; font-size:14px; color:#475569; line-height:1.6;">
-        Your seller application has been approved by the SmartOdisha verification team. Your storefront is now active and ready to reach thousands of customers across Odisha.
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:22px; margin-bottom:22px;">
+      <h3 style="margin:0 0 8px; color:#0f172a; font-size:15px; font-weight:700;">Welcome to ${COMPANY_NAME} Business</h3>
+      <p style="margin:0; font-size:14px; color:#475569; line-height:1.65;">
+        Your seller application has been approved by the SmartOdisha verification team. Your storefront is now active and ready to reach customers across Odisha.
       </p>
     </div>
 
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:18px; padding:20px; margin-bottom:24px;">
-      <div style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:12px;">Quick Start Guide:</div>
-      <ul style="margin:0; padding-left:20px; color:#475569; font-size:13px; line-height:1.8;">
-        <li>Upload your products and catalog images in <strong>Products Catalog</strong></li>
-        <li>Set up your product variations using our new <strong>Variant Studio</strong></li>
-        <li>Ensure your pickup address and courier dispatch pin is verified</li>
-        <li>Check <strong>Earnings & Payouts</strong> to configure bank transfer details</li>
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:22px;">
+      <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.12em; margin-bottom:10px;">Onboarding Checklist</div>
+      <ul style="margin:0; padding-left:18px; color:#334155; font-size:13px; line-height:1.85;">
+        <li>Add your product listings and media in <strong>Products Catalog</strong></li>
+        <li>Configure sizes, colors, and SKUs in <strong>Variant Studio</strong></li>
+        <li>Verify your pickup address and courier dispatch pin</li>
+        <li>Complete Bank &amp; KYC settings in <strong>Store Profile</strong> for payouts</li>
       </ul>
     </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Your store ${sellerName} has been approved on SmartOdisha! Start listing products today.`,
-    badgeText: "SELLER PARTNER APPROVED 🌟",
-    badgeColor: "#16a34a",
+    previewText: `Your store ${sellerName} has been approved on SmartOdisha.`,
+    badgeText: "SELLER ACCOUNT APPROVED",
+    badgeColor: "#15803d",
     badgeBg: "#f0fdf4",
-    heading: `Congratulations, ${sellerName}!`,
-    subheading: `Your verified seller account is now live. Welcome aboard!`,
+    heading: `Welcome Aboard, ${sellerName}`,
+    subheading: `Your seller storefront is now active on ${COMPANY_NAME}.`,
     bodyHtml,
-    ctaText: "Go to Seller Dashboard 🚀",
+    ctaText: "Open Seller Dashboard",
     ctaUrl: `${FRONTEND_URL}/business/login`
   });
 
@@ -1045,19 +1042,19 @@ export const sendSellerGreeting = async (email, sellerName = "Seller Partner") =
 };
 
 /**
- * 8. Legacy / Fallback renderMail for backwards compatibility
+ * 8. Structured Email Renderer (Tables-based for consistent client rendering)
  */
-export const renderMail = ({ heading, subheading, blocks, highlight, items, totals, ctaUrl, ctaText }) => {
-  const blocksHtml = (blocks || []).map(({ label, value }) => `
-    <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid #f1f5f9;">
-      <div style="font-size:11px; color:#94a3b8; font-weight:800; text-transform:uppercase; letter-spacing:0.08em;">${label}</div>
-      <div style="font-size:13px; color:#0f172a; font-weight:800; text-align:right;">${value}</div>
-    </div>
+export const renderMail = ({ heading, subheading, badgeText = "", blocks, highlight, items, totals, ctaUrl, ctaText }) => {
+  const blocksHtml = (blocks || []).map(({ label, value }, idx, arr) => `
+    <tr>
+      <td style="padding:10px 0; ${idx < arr.length - 1 ? "border-bottom:1px solid #f1f5f9;" : ""} font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase; letter-spacing:0.06em;">${label}</td>
+      <td align="right" style="padding:10px 0; ${idx < arr.length - 1 ? "border-bottom:1px solid #f1f5f9;" : ""} font-size:13px; color:#0f172a; font-weight:700;">${value}</td>
+    </tr>
   `).join("");
 
   const itemsHtml = Array.isArray(items) && items.length ? `
-    <div style="margin-top:24px; border:1px solid #e2e8f0; border-radius:16px; overflow:hidden;">
-      <table width="100%" cellpadding="12" cellspacing="0" border="0" style="background:#f8fafc; font-size:11px; font-weight:800; color:#64748b; text-transform:uppercase;">
+    <div style="margin-top:20px; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
+      <table width="100%" cellpadding="12" cellspacing="0" border="0" style="background:#f8fafc; font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.08em;">
         <tr>
           <td align="left">Product</td>
           <td align="center" width="50">Qty</td>
@@ -1067,9 +1064,9 @@ export const renderMail = ({ heading, subheading, blocks, highlight, items, tota
       <table width="100%" cellpadding="12" cellspacing="0" border="0" style="background:#ffffff; font-size:13px; color:#0f172a;">
         ${items.map(it => `
           <tr style="border-top:1px solid #f1f5f9;">
-            <td align="left" style="font-weight:700;">${it.name}</td>
-            <td align="center" style="font-weight:800; color:#4f46e5;">${it.quantity}</td>
-            <td align="right" style="font-weight:800;">₹${Number(it.lineTotal || (it.price * it.quantity)).toLocaleString("en-IN")}</td>
+            <td align="left" style="font-weight:600;">${it.name}</td>
+            <td align="center" style="font-weight:700; color:#0f172a;">${it.quantity}</td>
+            <td align="right" style="font-weight:700;">₹${Number(it.lineTotal || (it.price * it.quantity)).toLocaleString("en-IN")}</td>
           </tr>
         `).join("")}
       </table>
@@ -1077,20 +1074,23 @@ export const renderMail = ({ heading, subheading, blocks, highlight, items, tota
   ` : "";
 
   const highlightHtml = highlight ? `
-    <div style="background:#eef2ff; border:1px solid #c7d2fe; color:#4338ca; padding:14px; border-radius:14px; text-align:center; font-weight:800; font-size:14px; margin-bottom:20px;">
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #0f172a; color:#0f172a; padding:14px 16px; border-radius:10px; text-align:center; font-weight:700; font-size:13px; margin-bottom:20px;">
       ${highlight}
     </div>
   ` : "";
 
   const bodyHtml = `
     ${highlightHtml}
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:20px; margin-bottom:20px;">
-      ${blocksHtml}
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:16px 20px; margin-bottom:20px;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        ${blocksHtml}
+      </table>
     </div>
     ${itemsHtml}
   `;
 
   return buildEmailWrapper({
+    badgeText,
     heading,
     subheading,
     bodyHtml,
@@ -1100,23 +1100,25 @@ export const renderMail = ({ heading, subheading, blocks, highlight, items, tota
 };
 
 export const sendPasswordResetEmail = async (email, name, resetUrl) => {
-  const subject = `Reset Your Password - ${COMPANY_NAME}`;
+  const subject = `Reset Your Password | ${COMPANY_NAME}`;
   const bodyHtml = `
-    <p style="font-size:14px; color:#475569; line-height:1.6; margin-bottom:24px;">
-      Hi ${name},<br/><br/>
-      We received a request to reset your password. Click the secure button below to set a new password. This link is valid for 1 hour.
-    </p>
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:22px;">
+      <p style="font-size:14px; color:#334155; line-height:1.65; margin:0;">
+        Dear ${name},<br/><br/>
+        We received a request to reset the password for your SmartOdisha account. Click the button below to choose a new password. This link expires in 1 hour.
+      </p>
+    </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Reset your SmartOdisha password.`,
-    badgeText: "SECURITY ALERT",
-    badgeColor: "#dc2626",
+    previewText: `Password reset instructions for your SmartOdisha account.`,
+    badgeText: "SECURITY REQUEST",
+    badgeColor: "#b91c1c",
     badgeBg: "#fef2f2",
     heading: "Reset Your Password",
-    subheading: "Click below to securely change your password.",
+    subheading: "Use the secure link below to update your password.",
     bodyHtml,
-    ctaText: "Reset Password 🔒",
+    ctaText: "Reset Password",
     ctaUrl: resetUrl
   });
 
@@ -1150,18 +1152,18 @@ export const sendSellerPayoutProcessedEmail = async ({
     minute: "2-digit"
   });
 
-  const subject = `💰 Payout Disbursed: ₹${formattedAmount} Transferred - ${COMPANY_NAME}`;
+  const subject = `Payout Disbursed: ₹${formattedAmount} | ${COMPANY_NAME}`;
 
   let accountDestHtml = "";
   if (upiId && upiId.trim()) {
     accountDestHtml = `
-      <div style="font-size:12px; font-weight:700; color:#0f172a;">UPI ID: <span style="font-family:monospace; color:#4f46e5;">${upiId.trim()}</span></div>
+      <div style="font-size:12px; font-weight:700; color:#0f172a;">UPI ID: <span style="font-family:'Courier New',Courier,monospace; color:#0f172a;">${upiId.trim()}</span></div>
     `;
   } else if (bankDetails && (bankDetails.accountNumber || bankDetails.accountName)) {
     const maskedAcc = bankDetails.accountNumber ? `•••• ${String(bankDetails.accountNumber).slice(-4)}` : "Registered Bank Account";
     accountDestHtml = `
       <div style="font-size:12px; font-weight:700; color:#0f172a;">${bankDetails.bankName || "Bank Transfer"} (${maskedAcc})</div>
-      ${bankDetails.ifscCode ? `<div style="font-size:11px; color:#64748b; font-family:monospace;">IFSC: ${bankDetails.ifscCode}</div>` : ""}
+      ${bankDetails.ifscCode ? `<div style="font-size:11px; color:#64748b; font-family:'Courier New',Courier,monospace;">IFSC: ${bankDetails.ifscCode}</div>` : ""}
     `;
   } else {
     accountDestHtml = `<div style="font-size:12px; font-weight:700; color:#0f172a;">Registered Merchant Settlement Account</div>`;
@@ -1169,20 +1171,20 @@ export const sendSellerPayoutProcessedEmail = async ({
 
   const bodyHtml = `
     <!-- Large Disbursement Banner -->
-    <div style="background:linear-gradient(135deg, #064e3b 0%, #047857 60%, #10b981 100%); border-radius:20px; padding:26px; margin-bottom:24px; color:#ffffff; text-align:center;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.18em; text-transform:uppercase; color:#a7f3d0; margin-bottom:4px;">Disbursement Amount</div>
-      <div style="font-size:36px; font-weight:900; color:#ffffff; letter-spacing:-0.02em;">₹${formattedAmount}</div>
-      <div style="font-size:12px; color:#d1fae5; font-weight:600; margin-top:4px;">✅ Successfully Processed by SmartOdisha Finance</div>
+    <div style="background:linear-gradient(135deg, #064e3b 0%, #065f46 100%); border-radius:14px; padding:24px; margin-bottom:22px; color:#ffffff; text-align:center;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; color:#a7f3d0; margin-bottom:6px;">Disbursement Amount</div>
+      <div style="font-size:34px; font-weight:800; color:#ffffff; letter-spacing:-0.02em;">₹${formattedAmount}</div>
+      <div style="font-size:12px; color:#d1fae5; font-weight:600; margin-top:6px;">Processed by SmartOdisha Settlements</div>
     </div>
 
     <!-- Payout Breakdown Details -->
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:22px; margin-bottom:24px;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:14px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">Payout Breakdown & Transfer Details</div>
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:22px;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#64748b; margin-bottom:12px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">Settlement Breakdown</div>
       
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Transaction / UTR Reference</td>
-          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:13px; color:#0f172a; font-weight:800; font-family:monospace;">
+          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:13px; color:#0f172a; font-weight:700; font-family:'Courier New',Courier,monospace;">
             ${referenceId ? referenceId : "Direct Settlement"}
           </td>
         </tr>
@@ -1210,37 +1212,37 @@ export const sendSellerPayoutProcessedEmail = async ({
     </div>
 
     <!-- Wallet Balance Status After Payout -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:22px;">
       <tr>
-        <td width="50%" style="padding-right:8px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; text-align:center;">
-            <div style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.06em;">Remaining Pending Wallet</div>
-            <div style="font-size:18px; font-weight:900; color:#0f172a; margin-top:4px;">₹${formattedPending}</div>
+        <td width="50%" style="padding-right:7px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:15px; text-align:center;">
+            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.08em;">Remaining Pending Balance</div>
+            <div style="font-size:18px; font-weight:800; color:#0f172a; margin-top:4px;">₹${formattedPending}</div>
           </div>
         </td>
-        <td width="50%" style="padding-left:8px;">
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:16px; text-align:center;">
-            <div style="font-size:10px; font-weight:800; color:#94a3b8; text-transform:uppercase; letter-spacing:0.06em;">Total Disbursed to Date</div>
-            <div style="font-size:18px; font-weight:900; color:#16a34a; margin-top:4px;">₹${formattedTotalPaid}</div>
+        <td width="50%" style="padding-left:7px;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:15px; text-align:center;">
+            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.08em;">Total Settled to Date</div>
+            <div style="font-size:18px; font-weight:800; color:#15803d; margin-top:4px;">₹${formattedTotalPaid}</div>
           </div>
         </td>
       </tr>
     </table>
 
-    <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:16px; padding:14px 18px; font-size:12px; color:#166534; line-height:1.6;">
-      ℹ️ <strong>Settlement Clearing Notice:</strong> The transfer has been authorized by our finance desk. For IMPS/UPI transfers, funds usually reflect instantly. For NEFT/RTGS, please allow 2 to 24 bank working hours.
+    <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-left:3px solid #15803d; border-radius:10px; padding:14px 16px; font-size:12px; color:#166534; line-height:1.6;">
+      <strong>Clearing Notice:</strong> This settlement has been authorized by our finance desk. IMPS and UPI transfers typically credit immediately; NEFT/RTGS settlements may take 2 to 24 bank working hours.
     </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `SmartOdisha Payout Processed: ₹${formattedAmount} disbursed to your seller account.`,
-    badgeText: "PAYOUT DISBURSED 💰",
-    badgeColor: "#16a34a",
+    previewText: `SmartOdisha Payout Disbursed: ₹${formattedAmount} transferred to your seller account.`,
+    badgeText: "PAYOUT DISBURSED",
+    badgeColor: "#15803d",
     badgeBg: "#f0fdf4",
     heading: `Payout Initiated: ₹${formattedAmount}`,
-    subheading: `Hi ${sellerName}, your vendor payout has been released. Full breakdown below.`,
+    subheading: `Dear ${sellerName}, your settlement transfer has been processed. Statement details are below.`,
     bodyHtml,
-    ctaText: "View Earnings & Statements 📊",
+    ctaText: "View Earnings Statement",
     ctaUrl: `${FRONTEND_URL}/business/wallet`
   });
 
@@ -1271,24 +1273,24 @@ export const sendSellerWalletDeductionEmail = async ({
     minute: "2-digit"
   });
 
-  const subject = `⚠️ Notice: Wallet Deduction of ₹${formattedAmount} Applied - ${COMPANY_NAME}`;
+  const subject = `Wallet Adjustment Notice: -₹${formattedAmount} | ${COMPANY_NAME}`;
 
   const bodyHtml = `
     <!-- Deduction Alert Card -->
-    <div style="background:linear-gradient(135deg, #7f1d1d 0%, #991b1b 60%, #b91c1c 100%); border-radius:20px; padding:26px; margin-bottom:24px; color:#ffffff; text-align:center;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.18em; text-transform:uppercase; color:#fca5a5; margin-bottom:4px;">Deduction / Adjustment</div>
-      <div style="font-size:36px; font-weight:900; color:#ffffff; letter-spacing:-0.02em;">-₹${formattedAmount}</div>
-      <div style="font-size:12px; color:#fecaca; font-weight:600; margin-top:4px;">Adjusted from your Pending Wallet Balance</div>
+    <div style="background:linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%); border-radius:14px; padding:24px; margin-bottom:22px; color:#ffffff; text-align:center;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.18em; text-transform:uppercase; color:#fca5a5; margin-bottom:6px;">Settlement Adjustment</div>
+      <div style="font-size:34px; font-weight:800; color:#ffffff; letter-spacing:-0.02em;">-₹${formattedAmount}</div>
+      <div style="font-size:12px; color:#fecaca; font-weight:600; margin-top:6px;">Adjusted from Pending Wallet Balance</div>
     </div>
 
     <!-- Reason & Deduction Audit Details -->
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:22px; margin-bottom:24px;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:14px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">Adjustment Breakdown</div>
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:22px;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#64748b; margin-bottom:12px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">Adjustment Statement</div>
       
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Reason / Remark</td>
-          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:13px; color:#991b1b; font-weight:800;">
+          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:13px; color:#991b1b; font-weight:700;">
             ${note || "Settlement Adjustment / Return Fee / Penalty"}
           </td>
         </tr>
@@ -1300,15 +1302,15 @@ export const sendSellerWalletDeductionEmail = async ({
         </tr>
         ${transactionId ? `
         <tr>
-          <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Audit Transaction ID</td>
-          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#0f172a; font-family:monospace; font-weight:700;">
+          <td style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#64748b; font-weight:600;">Transaction ID</td>
+          <td align="right" style="padding:8px 0; border-bottom:1px solid #f8fafc; font-size:12px; color:#0f172a; font-family:'Courier New',Courier,monospace; font-weight:700;">
             ${transactionId}
           </td>
         </tr>
         ` : ""}
         <tr>
           <td style="padding:8px 0; font-size:12px; color:#64748b; font-weight:600;">Updated Pending Balance</td>
-          <td align="right" style="padding:8px 0; font-size:14px; color:#0f172a; font-weight:900;">
+          <td align="right" style="padding:8px 0; font-size:14px; color:#0f172a; font-weight:800;">
             ₹${formattedPending}
           </td>
         </tr>
@@ -1316,30 +1318,30 @@ export const sendSellerWalletDeductionEmail = async ({
 
       ${proofImage ? `
         <div style="margin-top:16px; padding-top:16px; border-top:1px solid #f1f5f9;">
-          <div style="font-size:11px; font-weight:800; color:#64748b; text-transform:uppercase; margin-bottom:8px;">Attached Documentation:</div>
+          <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px;">Supporting Document</div>
           <a href="${proofImage}" target="_blank" style="display:inline-block; border-radius:10px; overflow:hidden; border:1px solid #e2e8f0; text-decoration:none;">
-            <img src="${proofImage}" alt="Deduction Proof" style="max-height:160px; max-width:100%; object-fit:cover; display:block;" />
-            <div style="padding:6px 10px; background:#f8fafc; font-size:11px; font-weight:700; color:#4f46e5; text-align:center;">Click to inspect proof document ↗</div>
+            <img src="${proofImage}" alt="Adjustment Documentation" style="max-height:160px; max-width:100%; object-fit:cover; display:block;" />
+            <div style="padding:6px 12px; background:#f8fafc; font-size:11px; font-weight:600; color:#0f172a; text-align:center;">View Full Document</div>
           </a>
         </div>
       ` : ""}
     </div>
 
     <!-- Dispute / Help Notice -->
-    <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:16px; padding:16px; font-size:12px; color:#991b1b; line-height:1.6;">
-      ⚖️ <strong>Dispute or Inquiry:</strong> If you believe this deduction was made in error or requires clarification, please raise a ticket directly through your <strong>Seller Support Center</strong> or reply to your merchant manager.
+    <div style="background:#fef2f2; border:1px solid #fecaca; border-left:3px solid #b91c1c; border-radius:10px; padding:15px 16px; font-size:12px; color:#991b1b; line-height:1.6;">
+      <strong>Clarification or Dispute:</strong> If you require clarification regarding this adjustment, please raise a support inquiry with our merchant support desk.
     </div>
   `;
 
   const html = buildEmailWrapper({
     previewText: `Notice: Wallet adjustment of -₹${formattedAmount} applied to your seller account.`,
-    badgeText: "WALLET ADJUSTMENT ⚠️",
-    badgeColor: "#dc2626",
+    badgeText: "WALLET ADJUSTMENT",
+    badgeColor: "#b91c1c",
     badgeBg: "#fef2f2",
     heading: `Wallet Adjustment: -₹${formattedAmount}`,
-    subheading: `Hi ${sellerName}, an adjustment has been made to your pending balance. Details are provided below.`,
+    subheading: `Dear ${sellerName}, an adjustment has been recorded on your pending balance.`,
     bodyHtml,
-    ctaText: "Check Wallet Balance 💼",
+    ctaText: "View Wallet Statement",
     ctaUrl: `${FRONTEND_URL}/business/wallet`
   });
 
@@ -1353,16 +1355,16 @@ export const sendSellerOrderCancelledAlertEmail = async (sellerEmail, sellerName
   if (!sellerEmail || !order) return;
 
   const orderNum = order.orderNumber || String(order._id).slice(-8).toUpperCase();
-  const subject = `🚫 Cancelled: Order #${orderNum} Has Been Cancelled - Do Not Dispatch`;
+  const subject = `Order #${orderNum} Cancelled: Do Not Dispatch | ${COMPANY_NAME}`;
 
   const itemsRows = (order.items || []).map(it => {
     const productUrl = it.product ? `${FRONTEND_URL}/products/${it.product}` : `${FRONTEND_URL}/business/products`;
     return `
       <tr>
-        <td style="padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:700; color:#0f172a;">
+        <td style="padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:600; color:#0f172a;">
           <a href="${productUrl}" target="_blank" style="color:#0f172a; text-decoration:none; font-weight:700;">${it.name}</a>
         </td>
-        <td align="center" style="padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:800; color:#991b1b;">
+        <td align="center" style="padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:13px; font-weight:700; color:#991b1b;">
           ${it.quantity}
         </td>
       </tr>
@@ -1370,42 +1372,41 @@ export const sendSellerOrderCancelledAlertEmail = async (sellerEmail, sellerName
   }).join("");
 
   const bodyHtml = `
-    <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:18px; padding:20px; margin-bottom:24px;">
-      <div style="font-size:14px; font-weight:800; color:#991b1b; margin-bottom:4px;">Notice: Order Cancelled</div>
-      <div style="font-size:13px; color:#7f1d1d; line-height:1.5;">
-        Order <strong>#${orderNum}</strong> has been cancelled. 
-        <br/><br/>
-        ⚠️ <strong>Do NOT pack or hand over this parcel to the courier executive.</strong>
+    <div style="background:#fef2f2; border:1px solid #fecaca; border-left:3px solid #b91c1c; border-radius:12px; padding:18px; margin-bottom:22px;">
+      <div style="font-size:13px; font-weight:700; color:#991b1b; margin-bottom:4px;">Dispatch Hold Notice</div>
+      <div style="font-size:13px; color:#7f1d1d; line-height:1.55;">
+        Order <strong>#${orderNum}</strong> has been cancelled.<br/><br/>
+        <strong>Important:</strong> Do not pack or hand over this shipment to the courier executive.
       </div>
       ${reason ? `
-        <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fee2e2; font-size:12px; color:#991b1b;">
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fecaca; font-size:12px; color:#991b1b;">
           <strong>Reason:</strong> ${reason}
         </div>
       ` : ""}
     </div>
 
     <!-- Items List -->
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:18px 20px; margin-bottom:24px;">
-      <div style="font-size:11px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:10px;">Cancelled Order Items (Stock Restored):</div>
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; margin-bottom:20px;">
+      <div style="font-size:10px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:#64748b; margin-bottom:10px;">Cancelled Order Items (Inventory Restored)</div>
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         ${itemsRows}
       </table>
     </div>
 
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:14px; font-size:12px; color:#64748b;">
-      ✅ The stock for these items has been automatically restored to your active inventory.
+    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; font-size:12px; color:#475569;">
+      The stock quantities for the items above have been automatically restored to your inventory.
     </div>
   `;
 
   const html = buildEmailWrapper({
-    previewText: `Order #${orderNum} has been cancelled. Please do not dispatch this package.`,
-    badgeText: "ORDER CANCELLED 🚫",
-    badgeColor: "#dc2626",
+    previewText: `Order #${orderNum} has been cancelled. Do not dispatch this shipment.`,
+    badgeText: "ORDER CANCELLED",
+    badgeColor: "#b91c1c",
     badgeBg: "#fef2f2",
     heading: `Order #${orderNum} Cancelled`,
-    subheading: `Hi ${sellerName}, please halt packaging and dispatch for this order.`,
+    subheading: `Dear ${sellerName}, please halt fulfillment and dispatch for this order.`,
     bodyHtml,
-    ctaText: "Open Seller Orders 📦",
+    ctaText: "Open Seller Orders",
     ctaUrl: `${FRONTEND_URL}/business/orders`
   });
 

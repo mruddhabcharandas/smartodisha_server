@@ -13,10 +13,10 @@ export const sendLowStockEmail = async (items, threshold) => {
   }));
 
   const html = renderMail({
-    heading: `⚠️ Low Stock Alert (${items.length} Products)`,
+    heading: `Low Stock Alert (${items.length} Products)`,
     subheading: `The following inventory items are at or below the minimum stock threshold of ${threshold} units.`,
     blocks,
-    ctaText: "Open Admin Dashboard 📊",
+    ctaText: "Open Admin Dashboard",
     ctaUrl: `${frontendUrl}/admin`
   });
 
