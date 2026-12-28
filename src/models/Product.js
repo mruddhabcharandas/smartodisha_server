@@ -61,6 +61,15 @@ const productSchema = new mongoose.Schema(
     variantDisplayType: { type: String, enum: ['selector', 'matrix'], default: 'selector' },
     isActive: { type: Boolean, default: true },
     isVerified: { type: Boolean, default: true },
+    approvalStatus: {
+      type: String,
+      enum: ['PENDING', 'APPROVED', 'REJECTED'],
+      default: 'APPROVED',
+      index: true
+    },
+    rejectionReason: { type: String, default: '' },
+    reviewedAt: { type: Date },
+    reviewedBy: { type: String, default: '' },
     ratingAvg: { type: Number, default: 0, min: 0, max: 5 },
     ratingCount: { type: Number, default: 0, min: 0 },
     priceTrend: { type: Number, enum: [0, 1], default: 0 } // 0 = down, 1 = up
@@ -106,5 +115,20 @@ productSchema.index({ name: "text", description: "text" }, { weights: { name: 10
 productSchema.index({ brand: 1, category: 1, subCategory: 1 });
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ isActive: 1, stock: 1 });
+productSchema.index({ isActive: 1, isVerified: 1, approvalStatus: 1 });
+
+export const PUBLIC_PRODUCT_FILTER = {
+  isActive: true,
+  isVerified: { $ne: false },
+  approvalStatus: { $nin: ["PENDING", "REJECTED"] }
+};
+
+export const isProductPubliclyApproved = (p) => {
+  if (!p) return false;
+  if (p.isActive === false) return false;
+  if (p.isVerified === false) return false;
+  if (p.approvalStatus === "PENDING" || p.approvalStatus === "REJECTED") return false;
+  return true;
+};
 
 export default mongoose.models.Product || mongoose.model("Product", productSchema);

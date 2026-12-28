@@ -1,5 +1,5 @@
 import express from "express";
-import Product from "../models/Product.js";
+import Product, { PUBLIC_PRODUCT_FILTER } from "../models/Product.js";
 import Category from "../models/Category.js";
 
 const router = express.Router();
@@ -8,7 +8,7 @@ router.get("/sitemap.xml", async (req, res) => {
   try {
     const base = process.env.CLIENT_API_URL || process.env.API_URL || "http://localhost:5000";
     const origin = base.replace(/\/api.*$/,'').replace(/\/$/,'');
-    const prods = await Product.find({ isActive: true }).select("_id updatedAt");
+    const prods = await Product.find({ ...PUBLIC_PRODUCT_FILTER }).select("_id updatedAt");
     const cats = await Category.find({ isActive: true }).select("name updatedAt");
     const urls = [
       { loc: `${origin}/products`, lastmod: new Date().toISOString() },

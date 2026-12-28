@@ -2,7 +2,7 @@ import express from "express";
 import mongoose from "mongoose";
 import { auth, requireRole } from "../middleware/auth.js";
 import Cart from "../models/Cart.js";
-import Product from "../models/Product.js";
+import Product, { PUBLIC_PRODUCT_FILTER } from "../models/Product.js";
 
 const router = express.Router();
 
@@ -85,7 +85,7 @@ router.post("/add", async (req, res) => {
     return res.status(400).json({ error: "invalid_payload" });
   }
 
-  const product = await Product.findOne({ _id: productId, isActive: true });
+  const product = await Product.findOne({ _id: productId, ...PUBLIC_PRODUCT_FILTER });
   if (!product) return res.status(404).json({ error: "product_not_found" });
   let variant = null;
   if (variantSku) {
@@ -133,7 +133,7 @@ router.put("/update", async (req, res) => {
   if (qty <= 0) {
     cart.items.splice(idx, 1);
   } else {
-    const product = await Product.findOne({ _id: productId, isActive: true });
+    const product = await Product.findOne({ _id: productId, ...PUBLIC_PRODUCT_FILTER });
     if (!product) return res.status(404).json({ error: "product_not_found" });
     const variant = variantSku ? (product.variants || []).find(v => v.sku === String(variantSku)) : null;
     const available = variant ? (variant.stock || 0) : product.stock;

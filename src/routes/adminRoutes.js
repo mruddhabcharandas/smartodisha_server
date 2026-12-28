@@ -10,6 +10,7 @@ import { bumpCacheVersion, delCache } from "../lib/redis.js";
 
 import Admin from "../models/Admin.js";
 import SystemSetting from "../models/SystemSetting.js";
+import AuditLog from "../models/AuditLog.js";
 
 const router = express.Router();
 
@@ -971,6 +972,81 @@ router.delete("/store-requests/:id", auth, requireRole("admin"), verifyAdminDele
   } catch (err) {
     console.error("Failed to delete request:", err);
     res.status(500).json({ error: "Failed to delete request" });
+  }
+});
+
+// Listing Review: Approve a seller product for user catalog
+router.patch("/products/:id/approve", auth, requirePermission("products"), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "invalid_id" });
+    }
+    const product = await Product.findById(req.params.id);
+    if (!product || !product.isActive) {
+      return res.status(404).json({ error: "Product not found" });
+    }
+    product.isVerified = true;
+    product.approvalStatus = "APPROVED";
+    product.rejectionReason = "";
+    product.reviewedAt = new Date();
+    product.reviewedBy = String(req.user?.id || req.user?.role || "admin");
+    await product.save();
+
+    try {
+      await AuditLog.create({
+        actorId: req.user?.id || "",
+        actorRole: req.user?.role || "admin",
+        type: "PRODUCT_APPROVE",
+        entityType: "PRODUCT",
+        entityId: product._id.toString(),
+        note: "Product listing approved for user catalogue"
+      });
+    } catch {}
+
+    await bumpCacheVersion("products:grouped");
+    await bumpCacheVersion("products:list");
+    res.json({ success: true, product });
+  } catch (err) {
+    console.error("Approve product failed:", err);
+    res.status(500).json({ error: "Failed to approve product" });
+  }
+});
+
+// Listing Review: Reject a seller product listing
+router.patch("/products/:id/reject", auth, requirePermission("products"), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "invalid_id" });
+    }
+    const product = await Product.findById(req.params.id);
+    if (!product || !product.isActive) {
+      return res.status(404).json({ error: "Product not found" });
+    }
+    const reason = String(req.body?.reason || "Listing needs updates before publishing.").trim();
+    product.isVerified = false;
+    product.approvalStatus = "REJECTED";
+    product.rejectionReason = reason;
+    product.reviewedAt = new Date();
+    product.reviewedBy = String(req.user?.id || req.user?.role || "admin");
+    await product.save();
+
+    try {
+      await AuditLog.create({
+        actorId: req.user?.id || "",
+        actorRole: req.user?.role || "admin",
+        type: "PRODUCT_REJECT",
+        entityType: "PRODUCT",
+        entityId: product._id.toString(),
+        note: `Product listing rejected: ${reason}`
+      });
+    } catch {}
+
+    await bumpCacheVersion("products:grouped");
+    await bumpCacheVersion("products:list");
+    res.json({ success: true, product });
+  } catch (err) {
+    console.error("Reject product failed:", err);
+    res.status(500).json({ error: "Failed to reject product" });
   }
 });
 

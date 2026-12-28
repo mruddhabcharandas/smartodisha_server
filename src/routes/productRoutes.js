@@ -1,6 +1,6 @@
 import express from "express";
 import mongoose from "mongoose";
-import Product from "../models/Product.js";
+import Product, { PUBLIC_PRODUCT_FILTER, isProductPubliclyApproved } from "../models/Product.js";
 import Store from "../models/Store.js";
 import AuditLog from "../models/AuditLog.js";
 import Category from "../models/Category.js";
@@ -27,16 +27,26 @@ const _recCache = new Map(); // key -> { expire:number, data:any }
 const _now = () => Date.now();
 const _mkKey = (id, cart) => `${id}|${(cart||[]).join(",")}`;
 
-const isViewerAuthorized = (req) => {
+const getViewerAuth = (req) => {
   try {
     const header = req.headers.authorization || "";
     const [type, token] = header.split(" ");
     if (type === "Bearer" && token) {
       const payload = jwt.verify(token, process.env.JWT_SECRET);
-      return !!payload;
+      return {
+        authorized: Boolean(payload),
+        role: String(payload?.role || ""),
+        id: String(payload?.id || payload?._id || "")
+      };
     }
   } catch {}
-  return false;
+  return { authorized: false, role: "", id: "" };
+};
+
+const isViewerAuthorized = (req) => getViewerAuth(req).authorized;
+const isAdminOrStaffViewer = (req) => {
+  const { role } = getViewerAuth(req);
+  return role === "admin" || role === "staff";
 };
 
 const normalizeSpecifications = (arr) => {
@@ -120,7 +130,7 @@ router.get("/grouped", async (req, res) => {
   const cacheKey = `products:grouped:v${version}:${brand || "all"}:${category || "all"}:${canViewPrice}`;
 
   const formatted = await getOrSetCache(cacheKey, async () => {
-    const query = { isActive: true };
+    const query = { ...PUBLIC_PRODUCT_FILTER };
     if (brand && mongoose.isValidObjectId(brand)) {
       query.brand = new mongoose.Types.ObjectId(brand);
     }
@@ -175,19 +185,32 @@ router.get("/", async (req, res) => {
     console.error("Failed to update packSize for existing products:", e);
   }
   
-  const { brand, category, subCategory, store, section, q, page: _page, limit: _limit } = req.query;
+  const { brand, category, subCategory, store, section, q, approvalStatus, page: _page, limit: _limit } = req.query;
   const page = Math.max(1, parseInt(_page) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(_limit) || 20));
-  const canViewPrice = isViewerAuthorized(req);
-  
+  const viewer = getViewerAuth(req);
+  const canViewPrice = viewer.authorized;
+  const isAdminViewer = viewer.role === "admin" || viewer.role === "staff";
+  const normalizedApproval = isAdminViewer ? String(approvalStatus || "ALL").toUpperCase() : "PUBLIC";
+
   // Get current version for products to avoid slow pattern deletes
   const version = await getCacheVersion("products:list");
-  
+
   // Dynamic key based on query params
-  const cacheKey = `products:list:v${version}:q=${q || ""}:p=${page}:l=${limit}:b=${brand || ""}:c=${category || ""}:sc=${subCategory || ""}:st=${store || ""}:sec=${section || ""}:vp=${canViewPrice}`;
+  const cacheKey = `products:list:v${version}:q=${q || ""}:p=${page}:l=${limit}:b=${brand || ""}:c=${category || ""}:sc=${subCategory || ""}:st=${store || ""}:sec=${section || ""}:vp=${canViewPrice}:adm=${isAdminViewer}:app=${normalizedApproval}`;
 
   const result = await getOrSetCache(cacheKey, async () => {
-    const query = { isActive: true };
+    const query = isAdminViewer ? { isActive: true } : { ...PUBLIC_PRODUCT_FILTER };
+    if (isAdminViewer) {
+      if (normalizedApproval === "PENDING") {
+        query.approvalStatus = "PENDING";
+      } else if (normalizedApproval === "REJECTED") {
+        query.approvalStatus = "REJECTED";
+      } else if (normalizedApproval === "APPROVED") {
+        query.isVerified = { $ne: false };
+        query.approvalStatus = { $nin: ["PENDING", "REJECTED"] };
+      }
+    }
     if (brand && mongoose.isValidObjectId(brand)) query.brand = brand;
     if (category && mongoose.isValidObjectId(category)) query.category = category;
     if (subCategory && mongoose.isValidObjectId(subCategory)) query.subCategory = subCategory;
@@ -233,6 +256,9 @@ router.get("/", async (req, res) => {
     }
 
     const total = await Product.countDocuments(query);
+    const pendingCount = isAdminViewer
+      ? await Product.countDocuments({ isActive: true, approvalStatus: "PENDING" })
+      : undefined;
     let cursor = Product.find(query)
       .populate("brand", "name")
       .populate("category", "name")
@@ -248,7 +274,9 @@ router.get("/", async (req, res) => {
     const items = await cursor.skip((page - 1) * limit).limit(limit);
     const safeItems = items.map((it) => sanitizeProduct(it, canViewPrice));
     
-    return { page, limit, total, items: safeItems };
+    return isAdminViewer
+      ? { page, limit, total, pendingCount, items: safeItems }
+      : { page, limit, total, items: safeItems };
   }, 3600); // 1 hour
 
   res.json(result);
@@ -317,7 +345,13 @@ router.get("/:idOrSlug", async (req, res) => {
   await item.populate("store", "name address phone pincode city pickupAddress pickupName pickupPhone storePercentage adminCutPercentage image isVerified");
   
   if (!item.isActive) return res.status(404).json({ error: "not_found" });
-  const canViewPrice = isViewerAuthorized(req);
+  const viewer = getViewerAuth(req);
+  const isAdminViewer = viewer.role === "admin" || viewer.role === "staff";
+  const isOwningStore = viewer.role === "store" && item.store?._id?.toString() === viewer.id;
+  if (!isProductPubliclyApproved(item) && !isAdminViewer && !isOwningStore) {
+    return res.status(404).json({ error: "not_found" });
+  }
+  const canViewPrice = viewer.authorized;
   res.json(sanitizeProduct(item, canViewPrice));
 });
 
@@ -327,21 +361,21 @@ router.get("/:idOrSlug/recommendations", async (req, res) => {
   let base;
   
   if (mongoose.isValidObjectId(idOrSlug)) {
-    base = await Product.findById(idOrSlug).select({ category: 1, brand: 1, price: 1, _id: 1, isActive: 1 });
+    base = await Product.findById(idOrSlug).select({ category: 1, brand: 1, price: 1, _id: 1, isActive: 1, isVerified: 1, approvalStatus: 1 });
   }
   
   if (!base) {
-    base = await Product.findOne({ slug: idOrSlug }).select({ category: 1, brand: 1, price: 1, _id: 1, isActive: 1 });
+    base = await Product.findOne({ slug: idOrSlug }).select({ category: 1, brand: 1, price: 1, _id: 1, isActive: 1, isVerified: 1, approvalStatus: 1 });
   }
   
-  if (!base || !base.isActive) return res.status(404).json({ error: "not_found" });
+  if (!base || !isProductPubliclyApproved(base)) return res.status(404).json({ error: "not_found" });
   const limit = Math.min(20, Math.max(1, parseInt(req.query.limit) || 6));
   const priceRange = {
     $gte: Math.max(0, Number(base.price || 0) * 0.8),
     $lte: Number(base.price || 0) * 1.2
   };
   const items = await Product.find({
-      isActive: true,
+      ...PUBLIC_PRODUCT_FILTER,
       category: base.category,
       ...(base.brand ? { brand: base.brand } : {}),
       ...(base.price != null ? { price: priceRange } : {}),
@@ -358,8 +392,8 @@ router.get("/:idOrSlug/recommendations", async (req, res) => {
 router.get("/recommend", async (req, res) => {
   const id = String(req.query.productId || "").trim();
   if (!mongoose.isValidObjectId(id)) return res.status(400).json({ error: "invalid_id" });
-  const base = await Product.findById(id).select({ category: 1, brand: 1, price: 1, isActive: 1 });
-  if (!base || !base.isActive) return res.status(404).json({ error: "not_found" });
+  const base = await Product.findById(id).select({ category: 1, brand: 1, price: 1, isActive: 1, isVerified: 1, approvalStatus: 1 });
+  if (!base || !isProductPubliclyApproved(base)) return res.status(404).json({ error: "not_found" });
   const priceRange = {
     $gte: Math.max(0, Number(base.price || 0) * 0.8),
     $lte: Number(base.price || 0) * 1.2
@@ -376,7 +410,7 @@ router.get("/recommend", async (req, res) => {
     return res.json({ items: (cached.data || []).map((it) => sanitizeProduct(it, canViewPrice)) });
   }
   const filter = {
-    isActive: true,
+    ...PUBLIC_PRODUCT_FILTER,
     category: base.category,
     ...(base.brand ? { brand: base.brand } : {}),
     ...(base.price != null ? { price: priceRange } : {}),
@@ -428,6 +462,10 @@ router.post("/", auth, requirePermission("products"), async (req, res) => {
     packSize: Number(packSize || 1),
     highlights: Array.isArray(highlights) ? highlights.map(h => String(h || '').trim()).filter(Boolean).slice(0, 12) : [],
     specifications: normalizeSpecifications(specifications),
+    isVerified: true,
+    approvalStatus: "APPROVED",
+    reviewedAt: new Date(),
+    reviewedBy: req.user?.id || "admin",
     bulkDiscountQuantity: Number(bulkDiscountQuantity || 0),
     bulkDiscountPriceReduction: Number(bulkDiscountPriceReduction || 0),
     bulkTiers: Array.isArray(bulkTiers)
@@ -813,7 +851,7 @@ router.get("/suggest", async (req, res) => {
   if (!connected) return res.json([]);
   const q = req.query.q ? String(req.query.q).trim() : "";
   if (!q) return res.json([]);
-  const base = { isActive: true };
+  const base = { ...PUBLIC_PRODUCT_FILTER };
   let items = [];
   if (q.length >= 2) {
     items = await Product.find({ ...base, $text: { $search: q } })

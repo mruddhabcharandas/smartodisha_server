@@ -3,7 +3,7 @@ import express from "express";
 import mongoose from "mongoose";
 import axios from "axios";
 import Order from "../models/Order.js";
-import Product from "../models/Product.js";
+import Product, { PUBLIC_PRODUCT_FILTER } from "../models/Product.js";
 import Customer from "../models/Customer.js";
 import Coupon from "../models/Coupon.js";
 import Store from "../models/Store.js";
@@ -496,7 +496,7 @@ router.post("/", auth, requireRole("customer"), async (req, res) => {
   if (!cust) return res.status(404).json({ error: "customer_not_found" });
 
   const ids = items.map((x) => x.productId);
-  const products = await Product.find({ _id: { $in: ids }, isActive: true }).populate('store');
+  const products = await Product.find({ _id: { $in: ids }, ...PUBLIC_PRODUCT_FILTER }).populate('store');
   if (products.length !== ids.length) return res.status(400).json({ error: "product_not_found" });
 
   // Apply store percentage markup to product prices inside the products array before totals and stock validation (ONLY price, NOT MRP!)
@@ -666,7 +666,7 @@ router.post("/prepare-payment", auth, requireRole("customer"), async (req, res) 
     const nameVal = (defaultAddr && defaultAddr.fullName) || cust.name || "Customer";
 
     const uniqueIds = [...new Set(items.map((x) => x.productId))];
-    const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate("store");
+    const products = await Product.find({ _id: { $in: uniqueIds }, ...PUBLIC_PRODUCT_FILTER }).populate("store");
     if (products.length !== uniqueIds.length) return res.status(400).json({ error: "product_not_found" });
 
     for (const p of products) {
@@ -921,7 +921,7 @@ router.post("/create-after-verify", auth, requireRole("customer"), async (req, r
       if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: "no_items" });
 
       const uniqueIds = [...new Set(items.map((x) => x.productId))];
-      const products = await Product.find({ _id: { $in: uniqueIds }, isActive: true }).populate("store");
+      const products = await Product.find({ _id: { $in: uniqueIds }, ...PUBLIC_PRODUCT_FILTER }).populate("store");
       if (products.length !== uniqueIds.length) return res.status(400).json({ error: "product_not_found" });
 
       const store = products[0]?.store;

@@ -517,7 +517,7 @@ router.put("/profile", protect, async (req, res) => {
       delete respObj.password;
       respObj.pickupPendingApproval = pickupPendingApproval;
       if (pickupPendingApproval) {
-        respObj.pickupMessage = "New pickup location submitted and pending admin approval. Your current pickup location remains active.";
+        respObj.pickupMessage = "New pickup location submitted for verification review. Your current pickup location remains active.";
       }
       if (gatewaySync) respObj.gatewaySync = gatewaySync;
       res.json(respObj);
@@ -845,7 +845,7 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
     if (order.cancelRequest?.status === "PENDING") {
       return res.status(400).json({
         error: "cancel_request_already_pending",
-        message: "A cancellation request is already pending admin approval."
+        message: "A cancellation request is already under verification review."
       });
     }
 
@@ -877,7 +877,7 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
       type: "ORDER_CANCEL_REQUEST",
       entityType: "ORDER",
       entityId: order._id.toString(),
-      note: `Store manager requested cancellation (pending admin approval). Reason: ${cleanReason}`
+      note: `Store manager requested cancellation (pending review). Reason: ${cleanReason}`
     });
 
     try {
@@ -896,7 +896,7 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
       success: true,
       pendingApproval: true,
       estimatedRefundAmount,
-      message: "Cancellation request sent to Admin for approval. Refund (95%) will process once approved.",
+      message: "Cancellation request submitted for review. Refund (95%) will process once approved.",
       order
     });
   } catch (err) {
@@ -905,7 +905,7 @@ router.post("/orders/:id/cancel", protect, async (req, res) => {
   }
 });
 
-// Unified seller shipment creation handler (routes through admin-enabled Delhivery/Shadowfax)
+// Unified seller shipment creation handler
 const handleSellerShipmentCreate = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   try {
@@ -914,7 +914,7 @@ const handleSellerShipmentCreate = async (req, res) => {
     if (order.cancelRequest?.status === "PENDING") {
       return res.status(400).json({
         error: "cancel_request_pending",
-        message: "Cannot create shipment while a cancellation request is pending admin approval."
+        message: "Cannot create shipment while a cancellation request is under review."
       });
     }
 
@@ -1174,7 +1174,12 @@ router.post("/products", protect, async (req, res) => {
           isActive: v?.isActive != null ? !!v.isActive : true,
           images: Array.isArray(v?.images) ? v.images.map(i => (typeof i === "string" ? { url: i } : i)).filter(i => i && i.url) : []
         };
-      }) : []
+      }) : [],
+      isVerified: false,
+      approvalStatus: "PENDING",
+      rejectionReason: "",
+      reviewedAt: null,
+      reviewedBy: ""
     });
 
     try {
@@ -1185,6 +1190,15 @@ router.post("/products", protect, async (req, res) => {
           await doc.save();
         }
       }
+    } catch {}
+
+    try {
+      notifyAdmin("new_listing_review", {
+        productId: doc._id,
+        name: doc.name,
+        storeId: req.store._id,
+        storeName: req.store.name
+      });
     } catch {}
 
     await bumpCacheVersion("products:grouped");
@@ -1332,6 +1346,17 @@ router.put("/products/:id", protect, async (req, res) => {
         return res.status(400).json({ error: "price_cannot_exceed_mrp" });
       }
       payload.priceTrend = newPrice > oldPrice ? 1 : 0;
+    }
+
+    if (beforeDoc.approvalStatus === "REJECTED") {
+      payload.approvalStatus = "PENDING";
+      payload.isVerified = false;
+      payload.rejectionReason = "";
+      payload.reviewedAt = null;
+      payload.reviewedBy = "";
+    } else if (beforeDoc.approvalStatus === "PENDING" || beforeDoc.isVerified === false) {
+      payload.approvalStatus = "PENDING";
+      payload.isVerified = false;
     }
 
     const updated = await Product.findByIdAndUpdate(req.params.id, payload, { new: true });

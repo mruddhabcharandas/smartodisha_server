@@ -1,6 +1,6 @@
 import express from "express";
 import mongoose from "mongoose";
-import Product from "../models/Product.js";
+import Product, { PUBLIC_PRODUCT_FILTER } from "../models/Product.js";
 import Order from "../models/Order.js";
 import Customer from "../models/Customer.js";
 import { auth, requireRole } from "../middleware/auth.js";
@@ -71,7 +71,7 @@ router.get("/reorder", auth, requireRole("customer"), async (req, res) => {
     }
   }
   const sortedIds = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).map(([id]) => id).slice(0, 12);
-  const docs = await Product.find({ _id: { $in: sortedIds }, isActive: true }).populate("store", "storePercentage adminCutPercentage name");
+  const docs = await Product.find({ _id: { $in: sortedIds }, ...PUBLIC_PRODUCT_FILTER }).populate("store", "storePercentage adminCutPercentage name");
   const docMap = new Map(docs.map(d => [d._id.toString(), d]));
   const ordered = sortedIds.map(id => docMap.get(id)).filter(Boolean);
   res.json(ordered.map(d => sanitizeForViewer(d, true)));
@@ -81,7 +81,7 @@ router.get("/reorder", auth, requireRole("customer"), async (req, res) => {
 router.get("/trending", async (req, res) => {
   const limit = Math.min(20, Math.max(1, parseInt(req.query.limit) || 10));
   // Criteria: high rating, bestseller, or recently added with stock
-  const items = await Product.find({ isActive: true, stock: { $gt: 0 } })
+  const items = await Product.find({ ...PUBLIC_PRODUCT_FILTER, stock: { $gt: 0 } })
     .populate("store", "storePercentage adminCutPercentage name")
     .sort({ ratingCount: -1, createdAt: -1 })
     .limit(limit);
@@ -104,7 +104,7 @@ router.get("/similar/:productId", async (req, res) => {
   };
 
   const items = await Product.find({
-    isActive: true,
+    ...PUBLIC_PRODUCT_FILTER,
     _id: { $ne: base._id },
     $or: [
       { category: base.category },
@@ -147,7 +147,7 @@ router.get("/frequently-bought/:productId", async (req, res) => {
       const more = await Product.find({ 
         category: base.category, 
         _id: { $nin: excludeIds },
-        isActive: true 
+        ...PUBLIC_PRODUCT_FILTER
       })
       .select("_id")
       .limit(limit - ids.length);
@@ -159,7 +159,7 @@ router.get("/frequently-bought/:productId", async (req, res) => {
   const finalExclude = new Set(excludeIds.map(id => id.toString()));
   const docs = await Product.find({ 
     _id: { $in: ids, $ne: new mongoose.Types.ObjectId(pid) }, 
-    isActive: true 
+    ...PUBLIC_PRODUCT_FILTER
   }).populate("store", "storePercentage adminCutPercentage name");
   const canView = isViewerAuthorized(req);
   res.json(docs.filter(d => !finalExclude.has(d._id.toString())).map(d => sanitizeForViewer(d, canView)));
