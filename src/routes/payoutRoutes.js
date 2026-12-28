@@ -46,7 +46,7 @@ router.post("/pay", auth, requirePermission("orders"), async (req, res) => {
       type: "PAYOUT",
       amount: payoutAmount,
       referenceId: referenceId || "",
-      note: note || "Payout from Admin"
+      note: note || "Platform bank settlement"
     });
 
     // Send detailed luxury payout email to seller
@@ -96,7 +96,7 @@ router.post("/deduct", auth, requirePermission("orders"), async (req, res) => {
       store: storeId,
       type: "DEDUCTION",
       amount: deductAmount,
-      note: note || "Wallet deduction by Admin",
+      note: note || "Platform wallet adjustment",
       proofImage: proofImage || ""
     });
 

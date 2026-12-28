@@ -101,24 +101,29 @@ export const syncRazorpayLinkedAccount = async (storeOrId) => {
     }
 
     // 2. Create or update Stakeholder
-    if (!store.razorpayStakeholderId) {
-      const stakeholderPayload = {
-        name: contactName,
-        email: store.email,
-        phone: { primary: `+91${cleanPhone}` },
-        ...(store.panNumber ? { kyc: { pan: store.panNumber.toUpperCase() } } : {}),
-        addresses: {
-          residential: {
-            street: addrLine1,
-            city,
-            state,
-            postal_code: pincode,
-            country: "IN"
-          }
+    const stakeholderPayload = {
+      name: contactName,
+      email: store.email,
+      phone: { primary: `+91${cleanPhone}` },
+      ...(store.panNumber ? { kyc: { pan: store.panNumber.toUpperCase() } } : {}),
+      addresses: {
+        residential: {
+          street: addrLine1,
+          city,
+          state,
+          postal_code: pincode,
+          country: "IN"
         }
-      };
+      }
+    };
+    if (!store.razorpayStakeholderId) {
       const { data: sh } = await razorpayApi.post(`/v2/accounts/${accountId}/stakeholders`, stakeholderPayload);
       store.razorpayStakeholderId = sh.id;
+    } else {
+      await razorpayApi.patch(`/v2/accounts/${accountId}/stakeholders/${store.razorpayStakeholderId}`, {
+        name: contactName,
+        ...(store.panNumber ? { kyc: { pan: store.panNumber.toUpperCase() } } : {})
+      });
     }
 
     // 3. Request / configure Route product + bank settlement
